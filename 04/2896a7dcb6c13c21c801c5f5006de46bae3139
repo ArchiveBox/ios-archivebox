@@ -1,0 +1,21 @@
+App/MainView.swift
+  s_8ac48be581cb69::t_84416c5ae04e3f 227-229,286-290,293,297,299
+UITests/ArchiveBoxUITests.swift
+  s_8ac48be581cb69::t_14f815dddbecde 129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "042896a7dcb6c13c21c801c5f5006de46bae3139",
+  "prompts": {},
+  "sessions": {
+    "s_8ac48be581cb69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a204b9-8dec-7393-a435-49d6a7ac7391",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+UITests/ArchiveBoxUITests.swift
+  s_8ac48be581cb69::t_31e849f2003ebc 803-804,814-816
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b60b2c9bbdbd9e2557e4b70c153b4ec61caba12",
+  "prompts": {},
+  "sessions": {
+    "s_8ac48be581cb69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a204b9-8dec-7393-a435-49d6a7ac7391",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

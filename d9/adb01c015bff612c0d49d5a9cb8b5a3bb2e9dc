@@ -1,0 +1,33 @@
+docs/site/zh/index.html
+  s_ddfeda7bd421aa::t_3a5cc49ffe7b2a 137-140,145
+README.md
+  s_ddfeda7bd421aa::t_f697f9bc1f01fd 68,70,74,77
+  s_ddfeda7bd421aa::t_1e612ba6f8acfc 72
+  s_ddfeda7bd421aa::t_7e80083f32ece9 73
+docs/site/ar/index.html
+  s_ddfeda7bd421aa::t_3a5cc49ffe7b2a 137-140,145
+docs/site/es/index.html
+  s_ddfeda7bd421aa::t_3a5cc49ffe7b2a 137-140,145
+docs/site/fr/index.html
+  s_ddfeda7bd421aa::t_3a5cc49ffe7b2a 137-140,145
+docs/site/ru/index.html
+  s_ddfeda7bd421aa::t_3a5cc49ffe7b2a 137-140,145
+docs/site/README.md
+  s_ddfeda7bd421aa::t_f697f9bc1f01fd 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9adb01c015bff612c0d49d5a9cb8b5a3bb2e9dc",
+  "prompts": {},
+  "sessions": {
+    "s_ddfeda7bd421aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21bed-54eb-73e0-895e-88f65146682d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

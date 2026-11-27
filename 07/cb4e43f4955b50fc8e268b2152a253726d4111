@@ -1,0 +1,20 @@
+App/EmbeddedBrowser.swift
+  h_923c208e183a7b 27-32,57-59,82-90,106-110,148-150,163,260-261,267-268,274,374-382
+App/MainView.swift
+  h_923c208e183a7b 292-297,302-303,306-308,311-313,579
+Sources/ArchiveBoxCore/BrowserNavigation.swift
+  h_923c208e183a7b 17,102,104-116
+UITests/ArchiveBoxUITests.swift
+  h_923c208e183a7b 696,719-725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07cb4e43f4955b50fc8e268b2152a253726d4111",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

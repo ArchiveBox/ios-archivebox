@@ -413,6 +413,10 @@ final class SettingsModel {
                 return
             }
             rejectedSavedKey = nil; recoveryServer = nil
+            // Key validation alone does not prove that embedded pages can sign in.
+            // Check the session endpoint before publishing a usable connection.
+            _ = try await client.browserSession(server: server, token: token)
+            try Task.checkCancellation()
             verifiedToken = token
             tokenMessage = "API key verified."
             await fetchPersonas(server: server, token: token)
@@ -421,7 +425,7 @@ final class SettingsModel {
             NSLog("ArchiveBox connection validation %@: tokenCheck failed domain=%@ code=%ld cancelled=%d",
                   validationDiagnosticID, details.domain, details.code, Task.isCancelled ? 1 : 0)
             if !Task.isCancelled {
-                tokenError = error.localizedDescription
+                tokenError = "\(error.localizedDescription) Choose Get Key, then copy a key from Admin → API Keys and paste it here."
                 // Only a semantic rejection of this saved key starts one login
                 // recovery. Transport/status/decoding errors never navigate.
                 if error is APIKeyValidationError, !recoveryAttempted,

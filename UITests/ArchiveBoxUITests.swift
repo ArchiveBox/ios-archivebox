@@ -333,10 +333,17 @@ final class ArchiveBoxUITests: XCTestCase {
         attach("Safari screenshot submitted", app: safari)
     }
 
-    func testVerifiedKeyPersistsWithoutSave() throws {
+    func testVerifiedKeyPersistsWithoutSave() async throws {
         continueAfterFailure = false
         let server = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_SERVER"])
         let token = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_TOKEN"])
+        var request = URLRequest(url: try XCTUnwrap(URL(string: server + "/api/v1/core/snapshots?limit=1")))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let page = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let snapshots = try XCTUnwrap(page["items"] as? [[String: Any]])
+        let title = try XCTUnwrap(snapshots.first?["title"] as? String)
         let app = XCUIApplication()
         app.launch()
         skipIntroductionIfNeeded(app)
@@ -356,6 +363,11 @@ final class ArchiveBoxUITests: XCTestCase {
         replace(field, with: server)
         XCTAssertEqual(field.value as? String, server)
         XCTAssertTrue(app.staticTexts["Server connected"].waitForExistence(timeout: 20), app.debugDescription)
+        // A failed request must leave the real admin login reachable so users
+        // can obtain a replacement key and paste it into the same form.
+        replace(app.secureTextFields["apiKey"], with: "invalid-test-key")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
+            "copy a key from Admin → API Keys and paste it here")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         replace(app.secureTextFields["apiKey"], with: token)
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20), app.debugDescription)
         // Never tap Save: verification itself must durably store the key.
@@ -375,6 +387,18 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(verified.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(verified.isHittable, app.debugDescription)
         attach("Verified connection after relaunch", app: app)
+        openScreen("Snapshots", app: app)
+        XCTAssertTrue(app.webViews.links[title].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        attach("Authenticated snapshots after manual key entry", app: app)
+        openScreen("Connection Settings", app: app)
+        let key = app.secureTextFields["apiKey"]
+        for _ in 0..<5 where !key.isHittable { app.swipeUp() }
+        replace(key, with: "invalid-test-key")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
+            "copy a key from Admin → API Keys and paste it here")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        key.typeText("\n")
+        app.buttons["getAPIKey"].tap()
+        XCTAssertTrue(app.webViews.secureTextFields.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
     func testAutomaticConnectionAndScreens() throws {

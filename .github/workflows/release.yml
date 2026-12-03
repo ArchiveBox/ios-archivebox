@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: astral-sh/setup-uv@v7
       - name: Resolve latest published stable ArchiveBox image
         run: uv run --no-project python ServerApp/server-image.py resolve --stable
@@ -92,7 +92,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
       - uses: pnpm/action-setup@v4
         with:
           version: '10.33.2'

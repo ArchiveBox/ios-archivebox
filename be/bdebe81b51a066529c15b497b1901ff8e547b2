@@ -1,0 +1,29 @@
+.github/workflows/build.yml
+  s_1cccbdc93e7585::t_96cf01dfc17d0c 23-26
+.github/workflows/pages.yml
+  s_1cccbdc93e7585::t_6df266685baadb 35-38,95-98
+.github/workflows/release.yml
+  s_1cccbdc93e7585::t_9897d7253e8139 36-39,90-93
+.github/workflows/screenshot-smoke.yml
+  s_1cccbdc93e7585::t_1f8a87753c3a7c 21-22,25
+.github/workflows/screenshots.yml
+  s_1cccbdc93e7585::t_96978df4100918 24-27,48-51,122-125,287-290
+.github/workflows/testflight.yml
+  s_1cccbdc93e7585::t_d5ba8cb4273492 59-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bebdebe81b51a066529c15b497b1901ff8e547b2",
+  "prompts": {},
+  "sessions": {
+    "s_1cccbdc93e7585": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c67-b0ab-77c1-addc-8c01d1cdde40",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

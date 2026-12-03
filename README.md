@@ -105,7 +105,7 @@ Your saved archive stays on your Mac when you quit either app.
 
 ## Save from your browser, too
 
-<p class="phone-screenshot" align="right"><a href="docs/screenshots/extension-iphone.png?v=2"><img src="docs/screenshots/extension-iphone.png?v=2" width="280" loading="lazy" alt="The ArchiveBox browser extension in mobile Safari, showing a page successfully archived to the server"></a></p>
+<p class="phone-screenshot" align="right"><a href="docs/screenshots/extension-popup.png?v=3"><img src="docs/screenshots/extension-popup.png?v=3" width="280" loading="lazy" alt="ArchiveBox browser extension with a saved page and capture options"></a></p>
 
 **Collect from Safari, Chrome, Firefox, Brave, and Edge with the ArchiveBox browser extension.**
 

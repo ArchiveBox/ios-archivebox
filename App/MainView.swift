@@ -344,15 +344,18 @@ struct MainView: View {
                         .ignoresSafeArea(.container, edges: .top)
                 }
             }
-            .overlay(alignment: .topLeading) {
-                // Older servers or a loading/error page do not provide Back.
-                // Use a target over the web view, never a separate branding row.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Pages without an embedded Back control still need navigation.
+                // Reserve space so the button cannot cover the page's own controls.
                 if screen != .settings && showsDetailBack &&
                     !(displayedPage?.screen == screen && displayedPage?.session.nativeHeaderReady == true) {
-                    detailBackButton
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 8)
-                        .offset(y: -5)
+                    HStack(spacing: 0) {
+                        detailBackButton
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 44)
+                    .background(detailHeaderColor)
                 }
             }
             #endif

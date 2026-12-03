@@ -808,24 +808,34 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sidebar.snapshots"].isHittable)
     }
 
-    func testWebPageBackUsesOneServerHeader() {
+    func testWebPageBackUsesOneServerHeader() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
         skipIntroductionIfNeeded(app)
-        for screen in ["Snapshots", "Domains", "Users"] {
+        let server = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_SERVER"])
+        let token = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_TOKEN"])
+        connectForSearch(app, server: server, token: token)
+        for screen in ["Add URLs", "Snapshots", "Domains", "Users"] {
             openScreen(screen, app: app)
-            let back = embeddedBack(app)
-            XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
             if screen == "Users" {
                 let addUser = app.webViews.links.matching(NSPredicate(format: "label ==[c] 'Add user'")).firstMatch
                 XCTAssertTrue(addUser.waitForExistence(timeout: 20), app.debugDescription)
+            } else if screen == "Add URLs" {
+                XCTAssertTrue(app.webViews.staticTexts["Create a new Crawl"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+                // The Add page must supply the same header as the library. A native
+                // arrow laid over its logo is not a working embedded header.
+                XCTAssertTrue(app.webViews.links["Back"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+                XCTAssertFalse(app.buttons["navigation.sidebar"].exists)
             } else if screen == "Snapshots" {
-                let search = app.webViews.otherElements.matching(NSPredicate(format: "label ==[c] 'Search snapshots, search'")).firstMatch.textFields.firstMatch
+                let search = app.webViews.otherElements.matching(NSPredicate(format: "label == %@", "Search snapshots")).firstMatch
                 XCTAssertTrue(search.waitForExistence(timeout: 20), app.debugDescription)
             } else {
                 XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Domains")).firstMatch.waitForExistence(timeout: 20))
             }
+            // Resolve after loading: the native loading control is replaced by the page's Back link.
+            let back = embeddedBack(app)
+            XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertFalse(app.webViews.staticTexts["First-time server setup"].exists)
             XCTAssertFalse(app.navigationBars[screen].exists)
             assertBackPlacement(app)
@@ -856,7 +866,12 @@ final class ArchiveBoxUITests: XCTestCase {
         let back = embeddedBack(app)
         let page = app.webViews.firstMatch
         XCTAssertTrue(back.isHittable, file: file, line: line)
-        XCTAssertTrue(page.frame.intersects(back.frame), file: file, line: line)
+        if app.webViews.links["Back"].firstMatch.exists {
+            XCTAssertTrue(page.frame.contains(back.frame), file: file, line: line)
+        } else {
+            // Native navigation must not cover web controls when a page has no embedded header.
+            XCTAssertLessThanOrEqual(back.frame.maxY, page.frame.minY, file: file, line: line)
+        }
         XCTAssertFalse(app.staticTexts["navigation.brand"].exists, file: file, line: line)
     }
 

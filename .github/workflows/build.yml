@@ -20,14 +20,15 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: xcode-27
     steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - uses: actions/checkout@v4
         with:
           # Release apps commits with GITHUB_TOKEN, which does not emit push workflows.
           # Resolve the resulting main HEAD after that workflow completes.
           ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26'
       - uses: pnpm/action-setup@v4
         with:
           version: '10.33.2'

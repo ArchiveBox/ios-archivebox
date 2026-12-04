@@ -51,7 +51,7 @@ PYPORT
 )
 # Use the built-in SQLite search backend for this disposable collection.
 abx config --set SEARCH_BACKEND_ENGINE=sqlite SEARCH_BACKEND_SONIC_ENABLED=False SEARCH_BACKEND_SQLITE_ENABLED=True \
-    PLUGINS=title,headers,wget,screenshot,search_backend_sqlite,opencode OPENCODE_ENABLED=True "OPENCODE_PORT=$opencode_port"
+    PLUGINS= OPENCODE_ENABLED=True "OPENCODE_PORT=$opencode_port"
 abx manage shell --no-imports -c '
 from archivebox.config.common import get_config
 config = get_config()
@@ -61,19 +61,24 @@ assert config.SEARCH_BACKEND_SQLITE_ENABLED is True, "SQLite search must be enab
 assert config.SEARCH_BACKEND_SONIC_ENABLED is False, "This collection uses SQLite search"
 '
 abx install opencode --binproviders=env,pnpm
-# Install only the dependencies used by this gallery, through the real installer.
-abx install chrome wget title headers screenshot
+# Install the full enabled plugin set so product screenshots show complete captures.
+abx install
 # Capture real public pages so the gallery shows useful saved content and its outputs.
-abx add --depth=0 --tag=documentation,reference \
-    --plugins=title,headers,wget,screenshot,search_backend_sqlite https://en.wikipedia.org/wiki/Digital_preservation https://archivebox.io
+abx add --depth=0 --tag=space,science \
+    https://science.nasa.gov/mission/voyager/spacecraft/ \
+    https://science.nasa.gov/missions/webb/nasas-webb-takes-star-filled-portrait-of-pillars-of-creation/
 abx manage shell --no-imports -c '
 from pathlib import Path
 from archivebox.core.models import Snapshot, ArchiveResult
 snapshots = list(Snapshot.objects.filter(status=Snapshot.StatusChoices.SEALED))
 assert len(snapshots) == 2, f"Expected two complete snapshots, got {len(snapshots)}"
 for snapshot in snapshots:
-    for plugin in ("title", "wget", "screenshot"):
+    for plugin in ("title", "wget", "singlefile", "screenshot", "pdf", "dom", "readability", "mercury"):
         assert ArchiveResult.objects.filter(snapshot=snapshot, plugin=plugin, status="succeeded").exists(), f"Missing {plugin} result for {snapshot.url}"
+    # A sealed snapshot can still have failed plugins; check saved content before publishing images.
+    for relative in ("singlefile/singlefile.html", "pdf/output.pdf", "readability/content.txt"):
+        output = Path(snapshot.output_dir) / relative
+        assert output.is_file() and output.stat().st_size > 0, f"Missing saved output: {output}"
     image = Path(snapshot.output_dir) / "screenshot" / "screenshot.png"
     assert image.is_file() and image.stat().st_size > 0, f"Missing screenshot image: {image}"
 '

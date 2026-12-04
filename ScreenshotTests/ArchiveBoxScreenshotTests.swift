@@ -122,7 +122,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Match the committed web heading, not a count that varies with the collection.
         let crawlsMarker = "Crawl Jobs"
         for (id, marker, type) in [("add", "Create a new Crawl", pageTextType),
-                                   ("snapshots", "Digital preservation - Wikipedia", snapshotMarkerType),
+                                   ("snapshots", "Spacecraft - NASA Science", snapshotMarkerType),
                                    ("crawls", crawlsMarker, pageTextType),
                                    ("importers", "Collect from your sources", pageTextType)] {
             openScreen(id, app: app)
@@ -131,10 +131,18 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             if id == "snapshots" {
                 let snapshot = app.webViews.links.matching(NSPredicate(
                     format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
-                    "Digital preservation", "Digital preservation")).firstMatch
+                    "Spacecraft", "Spacecraft")).firstMatch
                 scrollTo(snapshot, app: app)
                 press(snapshot)
-                assertPage("en.wikipedia.org/wiki/Digital_preservation", app: app)
+                assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app)
+                // The URL is in the parent header and appears before the saved
+                // document loads. Require actual article text, not that header,
+                // so an unfinished WebView cannot become a gallery screenshot.
+                assertPage("The Voyager spacecraft are identical twins", app: app)
+                #if os(iOS)
+                XCTAssertTrue(app.descendants(matching: .any)["webview.loadingProgress"].firstMatch.waitForNonExistence(timeout: 30),
+                              "The saved page must finish loading before capture")
+                #endif
                 capture("snapshot-detail", app: app)
             }
             if id == "add" {
@@ -263,7 +271,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let screens: [(String, String)] = [
             ("add", "Create a new Crawl"), ("agent", "New session"),
             ("crawls", "Crawl Jobs"), ("schedules", "Search Scheduled Crawls"),
-            ("snapshots", "Digital preservation - Wikipedia"), ("results", "Search Archive Results"),
+            ("snapshots", "Spacecraft - NASA Science"), ("results", "Search Archive Results"),
             ("tags", "All tags"), ("admin", "Recent Actions"),
             ("users", "Search users"), ("personas", "Search personas"),
             ("keys", "Search API Keys"), ("webhooks", "Find a rule"),
@@ -515,7 +523,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #if os(iOS)
         declinePasswordPrompt()
         let sidebar = app.collectionViews["sidebar"]
-        if !sidebar.isHittable {
+        // The iPad list can extend under its navigation bar while its rows remain usable.
+        let sidebarVisible = { sidebar.isHittable || app.buttons["Hide Sidebar"].isHittable }
+        if !sidebarVisible() {
             let leavingConnectionSettings = app.secureTextFields["apiKey"].exists
             let embedded = embeddedBack(app)
             let back = embedded.exists ? embedded : app.navigationBars.buttons.firstMatch
@@ -531,11 +541,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let deadline = ProcessInfo.processInfo.systemUptime + 5
             repeat {
                 let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    sidebar.isHittable || app.staticTexts["Save Password?"].exists
+                    sidebarVisible() || app.staticTexts["Save Password?"].exists
                 }, object: nil)
                 XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed)
                 declinePasswordPrompt(dismissalTimeout: max(0, deadline - ProcessInfo.processInfo.systemUptime))
-                if sidebar.isHittable { return }
+                if sidebarVisible() { return }
             } while ProcessInfo.processInfo.systemUptime < deadline
             XCTFail("Returning from Settings must reveal the sidebar")
         }
@@ -562,15 +572,18 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         }
         #else
         let surface = app.collectionViews["sidebar"]
-        let visibleTop = app.staticTexts["ArchiveBox"].frame.maxY
-        let visibleBottom = app.buttons["sidebar.add"].frame.minY
+        // The iPad split view also exposes ArchiveBox inside the visible web page.
+        let tabletTitle = app.staticTexts["sidebar.title"]
+        let visibleTop = (tabletTitle.exists ? tabletTitle : app.staticTexts["ArchiveBox"].firstMatch).frame.maxY
+        // Tablet Add is a scrollable row; its fixed activity footer bounds the list.
+        let visibleBottom = app.buttons[tabletTitle.exists ? "sidebar.openActivity" : "sidebar.add"].frame.minY
         let visible = {
             // Passwords can present after returning from Settings. Scrolling
             // cannot uncover the list while that system sheet intercepts input.
             self.declinePasswordPrompt()
             guard item.exists, item.isHittable else { return false }
-            // Add is pinned below the scrollable menu rows.
-            if id == "add" { return true }
+            // Add and activity can be pinned outside the scrollable menu rows.
+            if id == "add" || id == "openActivity" { return true }
             let frame = item.frame
             return frame.minY >= visibleTop && frame.maxY <= visibleBottom
         }

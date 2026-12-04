@@ -1,0 +1,25 @@
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_39f9777abf7410::t_c847efde990439 131-139,180-184,266,742-798,805-809
+  s_39f9777abf7410::t_163cb3bb7532e6 125-127,811-813
+scripts/build-screenshot-gallery.py
+  s_39f9777abf7410::t_c847efde990439 12,14
+  s_39f9777abf7410::t_adc52f6523b401 15
+scripts/start-screenshot-server.sh
+  s_39f9777abf7410::t_c847efde990439 66,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a10c1e0be2b3fd6988ccec5577b06cf254955eab",
+  "prompts": {},
+  "sessions": {
+    "s_39f9777abf7410": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23db8-da46-70e0-b8a5-f0145c7e097f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

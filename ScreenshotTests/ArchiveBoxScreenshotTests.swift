@@ -784,7 +784,8 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
         assertPage("Web archiving", app: browser)
         press(browser.buttons["Page Menu"])
-        let extensionButton = browser.buttons.containing(NSPredicate(format: "label CONTAINS %@", "ArchiveBox")).firstMatch
+        // Safari exposes extension actions as menu cells, not toolbar buttons.
+        let extensionButton = browser.cells["ArchiveBox"].firstMatch
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 10), browser.debugDescription)
         press(extensionButton)
         let allow = browser.buttons["AllowForOneDayButton"].firstMatch
@@ -807,8 +808,8 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Website share buttons also appear under Safari. Target Safari's native
         // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.
         let share = safari.toolbars.buttons["Share"].firstMatch
-        if !share.exists { press(safari.buttons["Page Menu"]) }
-        let nativeShare = share.exists ? share : safari.buttons["Share"].firstMatch
+        if !share.exists { press(safari.buttons["MoreMenuButton"]) }
+        let nativeShare = share.exists ? share : safari.buttons["ShareButton"]
         XCTAssertTrue(nativeShare.waitForExistence(timeout: 15), safari.debugDescription)
         press(nativeShare)
         let more = safari.cells["More"]

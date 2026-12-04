@@ -28,6 +28,7 @@ schemes:
       targets: [ArchiveBoxMacScreenshots]
       environmentVariables:
         ARCHIVEBOX_MAC_APP: '$(ARCHIVEBOX_MAC_APP)'
+        ARCHIVEBOX_MAC_CAPTURE: '$(ARCHIVEBOX_MAC_CAPTURE)'
         ARCHIVEBOX_TEST_SERVER: '$(ARCHIVEBOX_TEST_SERVER)'
         ARCHIVEBOX_TEST_TOKEN: '$(ARCHIVEBOX_TEST_TOKEN)'
   ArchiveBoxIPhoneScreenshots:

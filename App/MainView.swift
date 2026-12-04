@@ -407,7 +407,11 @@ struct MainView: View {
                 }
             }
             #else
-            sidebarList.safeAreaInset(edge: .bottom, spacing: 0) { sidebarSummary() }
+            sidebarList
+                // The navigation sidebar already supplies its window material.
+                // A second scroll background creates an inset white panel on macOS.
+                .scrollContentBackground(.hidden)
+                .safeAreaInset(edge: .bottom, spacing: 0) { sidebarSummary() }
             #endif
         }
         #if os(iOS)

@@ -35,14 +35,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         resolveSystemPermissions()
         XCTAssertFalse(app.alerts.firstMatch.exists, app.debugDescription)
         XCTAssertTrue(app.textFields["serverURL"].isHittable, app.debugDescription)
-        #if os(macOS)
-        let attachment = XCTAttachment(screenshot: window.screenshot())
-        #else
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        #endif
-        attachment.name = "connection-settings"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        capture("connection-settings", app: app)
     }
     /// Product tour using the shipping onboarding, saved connection and real backend.
     /// The exhaustive testAllScreens remains available separately.
@@ -132,7 +125,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             if id == "add" { fillAddForm(app) }
             capture(id, app: app)
             if id == "snapshots" {
-                let snapshot = app.webViews.links.matching(NSPredicate(
+                let snapshot = app.webViews.descendants(matching: snapshotMarkerType).matching(NSPredicate(
                     format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
                     "Spacecraft", "Spacecraft")).firstMatch
                 scrollTo(snapshot, app: app)
@@ -793,7 +786,24 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         #if os(macOS)
         XCTAssertEqual(app.state, .runningForeground, "Cannot capture \(name): another app covers the target window")
-        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        // XCTest flattens the window's transparent corners against black.
+        // Preserve WindowServer's real alpha channel in the original PNG instead.
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: output) }
+        let process = Process()
+        guard let executable = ProcessInfo.processInfo.environment["ARCHIVEBOX_MAC_CAPTURE"], !executable.isEmpty else {
+            XCTFail("Native window capture executable is missing")
+            return
+        }
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = [output.path]
+        do { try process.run() } catch { XCTFail("Window capture failed: \(error)"); return }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, let png = try? Data(contentsOf: output) else {
+            XCTFail("Native window capture failed (\(process.terminationStatus))")
+            return
+        }
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         #else
         // A full-page WKWebView can make XCUIApplication's accessibility
         // snapshot time out even though the simulator has rendered the screen.

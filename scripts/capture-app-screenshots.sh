@@ -158,11 +158,18 @@ if [[ "$mode" == build ]]; then
   ditto -c -k --sequesterRsrc --keepParent "$app" "$output/ArchiveBox.app.zip"
   exit 0
 fi
+if [[ "$platform" == macos ]]; then
+  # Build outside the shipping app: gallery capture must not add app entitlements
+  # or an alternate rendering path to the product being photographed.
+  xcrun swiftc scripts/capture-mac-window.swift -o "$output/capture-mac-window"
+  export ARCHIVEBOX_MAC_CAPTURE="$output/capture-mac-window"
+fi
 test_args=(-destination "$destination" -resultBundlePath "$output/Capture.xcresult"
   -parallel-testing-enabled NO -only-testing:"$scheme/$class/$method")
 test_args=(-project "$project" -scheme "$scheme" -derivedDataPath "$output/DerivedData"
   "${test_args[@]}" "${signing[@]}"
   ARCHIVEBOX_MAC_APP="${ARCHIVEBOX_MAC_APP:-}"
+  ARCHIVEBOX_MAC_CAPTURE="${ARCHIVEBOX_MAC_CAPTURE:-}"
   ARCHIVEBOX_SERVER_APP="${ARCHIVEBOX_SERVER_APP:-}"
   ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}"
   ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}")

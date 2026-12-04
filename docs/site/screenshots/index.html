@@ -14,6 +14,7 @@ description: Explore ArchiveBox.app on iPhone and Mac, and ArchiveBox Server.app
 {% assign captures = site.data.gallery | where: 'product', product %}
 {% for capture in captures %}
   <figure data-platform="{{ capture.platform }}" id="{{ capture.platform }}-{{ capture.id }}">
+    {% if capture.platform == 'server' and capture.id == 'admin' or capture.id == 'server-admin' %}<span id="server-mac"></span>{% endif %}
     <h2>{{ capture.title }}</h2>
     <a href="{{ capture.path | relative_url }}{% if capture.sha256 %}?v={{ capture.sha256 | slice: 0, 12 }}{% endif %}"><img src="{{ capture.path | relative_url }}{% if capture.sha256 %}?v={{ capture.sha256 | slice: 0, 12 }}{% endif %}" alt="{{ capture.title | escape }}" width="{{ capture.width }}" height="{{ capture.height }}" loading="lazy"></a>
   </figure>

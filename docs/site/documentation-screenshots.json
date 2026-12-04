@@ -81,13 +81,30 @@
     "height": 2622
   },
   {
+    "id": "server-admin",
+    "path": "/docs/screenshots/server-admin.png",
+    "product": "server",
+    "platform": "server",
+    "title": "Server Admin",
+    "width": 2360,
+    "height": 1868,
+    "sha256": "765750dd1ca186050195279f6c3447777bc59c769614c0bac212b8bec98e9f40",
+    "captured_at": "2026-12-04T07:39:01.385580+00:00",
+    "revision": "71a83621065113d608ab53aeb30d9c240332ee1d",
+    "backend_revision": "151f0c6e38439fa59c26d2132aeadc8c0d8dcf04"
+  },
+  {
     "id": "server-mac",
     "path": "/docs/screenshots/server-mac.png",
     "product": "server",
     "platform": "server",
     "title": "Server Mac",
     "width": 2360,
-    "height": 1800
+    "height": 1868,
+    "sha256": "0643c8adc935cfff2f557926936b22a9b4023d57ab638a12b8d0d67231f24658",
+    "captured_at": "2026-12-04T07:40:48.884246+00:00",
+    "revision": "71a83621065113d608ab53aeb30d9c240332ee1d",
+    "backend_revision": "151f0c6e38439fa59c26d2132aeadc8c0d8dcf04"
   },
   {
     "id": "server-shell",
@@ -96,7 +113,11 @@
     "platform": "server",
     "title": "Server Shell",
     "width": 2360,
-    "height": 1800
+    "height": 1868,
+    "sha256": "0d993d44746c0b1d0b75684d7a790ae7a57195c67ec0425f54334ed71e8163c3",
+    "captured_at": "2026-12-04T07:41:10.780914+00:00",
+    "revision": "71a83621065113d608ab53aeb30d9c240332ee1d",
+    "backend_revision": "151f0c6e38439fa59c26d2132aeadc8c0d8dcf04"
   },
   {
     "id": "server-activity",
@@ -105,7 +126,11 @@
     "platform": "server",
     "title": "Server Activity",
     "width": 2360,
-    "height": 1800
+    "height": 1868,
+    "sha256": "193d17f4ba8d2bdb6f19fb04b5194ec0afc568b6d0367f5ca34260d9f56ad261",
+    "captured_at": "2026-12-04T07:40:09.564115+00:00",
+    "revision": "71a83621065113d608ab53aeb30d9c240332ee1d",
+    "backend_revision": "151f0c6e38439fa59c26d2132aeadc8c0d8dcf04"
   },
   {
     "id": "server-clients",
@@ -114,6 +139,10 @@
     "platform": "server",
     "title": "Server Clients",
     "width": 2360,
-    "height": 1800
+    "height": 1868,
+    "sha256": "efe8fe7a60b057bbdadf788e7883fbdfb6f9b61725ccfa18efeafc1071309a37",
+    "captured_at": "2026-12-04T07:40:28.917853+00:00",
+    "revision": "71a83621065113d608ab53aeb30d9c240332ee1d",
+    "backend_revision": "151f0c6e38439fa59c26d2132aeadc8c0d8dcf04"
   }
 ]

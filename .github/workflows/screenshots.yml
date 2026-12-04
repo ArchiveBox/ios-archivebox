@@ -21,10 +21,6 @@ jobs:
       key: ${{ steps.check.outputs.key }}
       backend: ${{ steps.check.outputs.backend }}
     steps:
-      - name: Set up Node.js 26
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '26'
       - id: check
         uses: ArchiveBox/monorepo/.github/actions/changed-scheduled-inputs@main
         with:
@@ -45,10 +41,6 @@ jobs:
     environment: testflight
     timeout-minutes: 30
     steps:
-      - name: Set up Node.js 26
-        uses: actions/setup-node@v4
-        with:
-          node-version: '26'
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -119,10 +111,6 @@ jobs:
     runs-on: ${{ matrix.platform == 'iphone' && 'macos-26-xlarge' || 'macos-26' }}
     timeout-minutes: 45
     steps:
-      - name: Set up Node.js 26
-        uses: actions/setup-node@v4
-        with:
-          node-version: '26'
       - name: Set up archivebox-proxy
         if: >-
           github.repository == 'ArchiveBox/ios-archivebox' && github.ref == 'refs/heads/main' &&
@@ -284,8 +272,4 @@ jobs:
     if: needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-26.04
     steps:
-      - name: Set up Node.js 26
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '26'
       - run: echo 'Scheduled work completed successfully.'

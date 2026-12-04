@@ -25,7 +25,9 @@ public struct TailscaleNetwork: Decodable, Sendable {
     }
     public static func read() async throws -> Self {
         guard let executable else { throw ArchiveBoxError.message("Install and open Tailscale to discover tailnet devices.") }
-        let result = try await ProcessCommand.runAsync(executable, ["status", "--json"], timeout: 8)
+        // Large tailnets exceed the diagnostic tail limit. JSON needs the entire
+        // document, including its opening object and the local device entry.
+        let result = try await ProcessCommand.runAsync(executable, ["status", "--json"], timeout: 8, outputLimit: nil)
         guard result.status == 0 else { throw ArchiveBoxError.message("Tailscale’s device list is unavailable. Open Tailscale and connect, or paste device names below.") }
         let status = try JSONDecoder().decode(TailscaleNetwork.self, from: Data(result.output.utf8))
         guard status.BackendState == "Running" else { throw ArchiveBoxError.message("Tailscale is not connected. Open Tailscale, connect, and search again.") }

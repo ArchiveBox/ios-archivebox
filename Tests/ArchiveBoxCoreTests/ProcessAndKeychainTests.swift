@@ -5,7 +5,7 @@ import Synchronization
 import Testing
 @testable import ArchiveBoxCore
 
-@Test func processesPreserveInputOutputAndExitStatus() throws {
+@Test func processesPreserveInputOutputAndExitStatus() async throws {
     let input = Data("A small management request\n".utf8)
     let cat = try ProcessCommand.run(URL(fileURLWithPath: "/bin/cat"), [], input: input)
     #expect(cat.status == 0)
@@ -19,6 +19,9 @@ import Testing
     let printed = try ProcessCommand.run(URL(fileURLWithPath: "/usr/bin/printf"), ["%s", large])
     #expect(printed.status == 0)
     #expect(printed.output == large)
+    let asyncPrinted = try await ProcessCommand.runAsync(URL(fileURLWithPath: "/usr/bin/printf"), ["%s", large], outputLimit: nil)
+    #expect(asyncPrinted.status == 0)
+    #expect(asyncPrinted.output == large)
 }
 
 @Test func cancellingACommandReapsItsChild() async throws {

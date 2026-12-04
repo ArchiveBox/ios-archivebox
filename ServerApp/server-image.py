@@ -31,16 +31,17 @@ def latest_stable_version():
 
 
 def resolve(version=None, require_tip=True):
+    require_tip = require_tip and version != "dev"
     ref = f"refs/tags/v{version}^{{}}" if version else "refs/heads/main"
     revision_output = subprocess.check_output(
         ["git", "ls-remote", "https://github.com/ArchiveBox/ArchiveBox.git", ref], text=True
     ).split() if require_tip else []
     revision = revision_output[0] if revision_output else None
-    if version and not revision:
+    if version and version != "dev" and not revision:
         revision = subprocess.check_output(
             ["git", "ls-remote", "https://github.com/ArchiveBox/ArchiveBox.git", f"refs/tags/v{version}"], text=True
         ).split()[0]
-    if version and not revision:
+    if version and version != "dev" and not revision:
         raise SystemExit(f"ArchiveBox v{version} tag is missing")
     registries = [
         ("registry-1.docker.io", "https://auth.docker.io/token?service=registry.docker.io&scope=repository:archivebox/archivebox:pull"),
@@ -59,7 +60,7 @@ def resolve(version=None, require_tip=True):
         config, _ = get(base + "/blobs/" + manifest["config"]["digest"], token)
         labels = config["config"]["Labels"]
         actual = labels["org.opencontainers.image.revision"]
-        if version and labels.get("org.opencontainers.image.version") != version:
+        if version and version != "dev" and labels.get("org.opencontainers.image.version") != version:
             raise SystemExit(f"{host}:{version} (arm64) has the wrong ArchiveBox version")
         if revision is None:
             revision = actual
@@ -106,7 +107,9 @@ elif sys.argv[1:] == ["resolve", "--stable"]:
 elif sys.argv[1:] == ["resolve", "--published"]:
     resolve(require_tip=False)
 elif len(sys.argv) == 3 and sys.argv[1] == "resolve":
-    resolve(version=sys.argv[2])
+    # Local gallery captures use the published dev image. Record its actual
+    # revision; the branch can advance while that image is still building.
+    resolve(version=sys.argv[2], require_tip=sys.argv[2] != "dev")
 elif len(sys.argv) == 3 and sys.argv[1] == "verify":
     verify(sys.argv[2])
 else:

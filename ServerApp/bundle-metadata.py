@@ -23,6 +23,12 @@ with (app / 'Contents/Resources/vmlinux').open('rb') as kernel, mmap.mmap(kernel
     kernel_version = re.search(rb'Linux version ([^\s]+)', data)[1].decode()
 plist = app / 'Contents/Info.plist'
 info = plistlib.loads(plist.read_bytes())
+# Runtime imports use a local latest alias; display the tag actually resolved
+# for this payload so dev captures cannot claim to be the stable image.
+resolved = json.loads((Path(__file__).resolve().parent / 'payload/resolved-image.json').read_text())
+if resolved['config'] != manifest['config']['digest']:
+    raise SystemExit('Image metadata does not match the resolved payload')
+info['ArchiveBoxImageTag'] = resolved.get('version', 'latest')
 info.update(ArchiveBoxImageVersion=config['config']['Labels']['org.opencontainers.image.version'],
             ArchiveBoxImageRevision=config['config']['Labels']['org.opencontainers.image.revision'],
             ArchiveBoxImageCreated=datetime.datetime.fromisoformat(config['created'].replace('Z', '+00:00')).replace(tzinfo=None),

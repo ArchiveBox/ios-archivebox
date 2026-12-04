@@ -282,10 +282,12 @@ private struct AddSuperuserView: View {
             Text(onboarding ? "Create your first admin" : "Add superuser").font(.title2.bold())
             Text("Create an administrator for this local ArchiveBox server.").foregroundStyle(.secondary)
             Form {
-                TextField("Username", text: $username).focused($focusedUsername)
-                TextField("Email (optional)", text: $email)
-                SecureField("Password", text: $password)
-                SecureField("Confirm password", text: $confirmation)
+                // macOS Form exposes separate labels, so give automation stable
+                // identifiers without overriding SwiftUI's native label resolution.
+                TextField("Username", text: $username).accessibilityIdentifier("Username").focused($focusedUsername)
+                TextField("Email (optional)", text: $email).accessibilityIdentifier("Email (optional)")
+                SecureField("Password", text: $password).accessibilityIdentifier("Password")
+                SecureField("Confirm password", text: $confirmation).accessibilityIdentifier("Confirm password")
             }.textFieldStyle(.roundedBorder).disabled(model.managementBusy)
             if !confirmation.isEmpty && password != confirmation {
                 Text("Passwords don’t match.").foregroundStyle(.red)

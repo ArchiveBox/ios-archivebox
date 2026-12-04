@@ -23,12 +23,12 @@ public enum ProcessCommand {
         }
     }
 
-    public static func runAsync(_ executable: URL, _ arguments: [String], timeout: TimeInterval = 900,
+    public static func runAsync(_ executable: URL, _ arguments: [String], timeout: TimeInterval = 900, outputLimit: Int? = 65536,
                                 progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Result {
         let child = Child()
         return try await withTaskCancellationHandler {
             try await Task.detached {
-                try run(executable, arguments, input: nil, timeout: timeout, outputLimit: 65536,
+                try run(executable, arguments, input: nil, timeout: timeout, outputLimit: outputLimit,
                         child: child, progress: progress)
             }.value
         } onCancel: { child.cancel() }

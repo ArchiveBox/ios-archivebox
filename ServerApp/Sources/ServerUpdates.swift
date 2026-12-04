@@ -38,11 +38,12 @@ import Sparkle
 struct ServerUpdateView: View {
     @StateObject private var updates = ServerUpdates()
     private let info = Bundle.main.infoDictionary ?? [:]
+    private var imageTag: String { info["ArchiveBoxImageTag"] as? String ?? "latest" }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Link("archivebox/archivebox:latest", destination: URL(string: "https://hub.docker.com/r/archivebox/archivebox/tags?name=latest")!)
+                    Link("archivebox/archivebox:\(imageTag)", destination: URL(string: "https://hub.docker.com/r/archivebox/archivebox/tags?name=\(imageTag)")!)
                     Text("v\(info["ArchiveBoxImageVersion"] as? String ?? "—") · Native Apple Virtualization · Linux \(info["ArchiveBoxKernelVersion"] as? String ?? "—")")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }

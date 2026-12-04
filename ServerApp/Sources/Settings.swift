@@ -18,8 +18,20 @@ struct SettingsView: View {
                     ClientAppSection(model: model) { clientSuggestionDismissed = true }
                 }
                 PrivateSharingSection(model: model)
+                    .disabled(model.restarting)
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
+                        // GroupBox labels combine their controls into a heading.
+                        // Keep recovery actions in the content so they remain
+                        // visible buttons with their own enabled state.
+                        HStack {
+                            Spacer()
+                            Button("Restart", systemImage: "arrow.clockwise") { model.restartContainer() }
+                                .disabled(!model.runtime.ownsService || model.starting || model.managementBusy || model.restarting)
+                                .help("Restart the container using its saved settings.")
+                            Button("Stop & Quit", systemImage: "power") { NSApp.terminate(nil) }
+                                .help("Shut down the server and quit ArchiveBox Server.")
+                        }.buttonStyle(.glass)
                         HStack {
                             Label(model.state, systemImage: model.healthy ? "checkmark.circle.fill" : "exclamationmark.circle")
                                 .foregroundStyle(model.healthy ? Color.green : Color.secondary)
@@ -65,17 +77,10 @@ struct SettingsView: View {
                         }
                         Divider()
                         ServerUpdateView()
+                            .disabled(model.restarting)
                     }.padding(8)
                 } label: {
-                    HStack {
-                        Label("Container", systemImage: "shippingbox")
-                        Spacer()
-                        Button("Restart", systemImage: "arrow.clockwise") { model.restartContainer() }
-                            .disabled(!model.runtime.ownsService || model.starting || model.managementBusy || model.restarting)
-                            .help("Restart the container using its saved settings.")
-                        Button("Stop & Quit", systemImage: "power") { NSApp.terminate(nil) }
-                            .help("Shut down the server and quit ArchiveBox Server.")
-                    }.buttonStyle(.glass)
+                    Label("Container", systemImage: "shippingbox")
                 }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
@@ -108,6 +113,7 @@ struct SettingsView: View {
                             .font(.system(.body, design: .monospaced)).textSelection(.enabled)
                     }.padding(8)
                 } label: { Label("Collection", systemImage: "externaldrive") }
+                .disabled(model.restarting)
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
                         if let details = model.serverDetails {
@@ -140,7 +146,8 @@ struct SettingsView: View {
             .padding(24)
         }
         .frame(minWidth: 760, minHeight: 650)
-        .disabled(model.restarting)
+        // Disable changes at their controls, not the entire settings view:
+        // Stop & Quit must remain available while init or restart is stuck.
         .background(Color(nsColor: .windowBackgroundColor))
     }
     private func connection(_ label: String, _ url: URL) -> some View {

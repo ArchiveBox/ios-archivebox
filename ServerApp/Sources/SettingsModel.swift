@@ -333,6 +333,9 @@ final class SettingsModel: ObservableObject {
         picker.prompt = "Use this folder"
         guard picker.runModal() == .OK, let directory = picker.url else { return }
         restarting = true; changingCollection = true; collectionError = nil
+        // The previous startup error is not the outcome of this new init.
+        // Keep its log history, but don't display it as a current failure.
+        detail = ""
         pauseMonitoring()
         changingCollectionTask = Task {
             defer { changingCollection = false; restarting = false; changingCollectionTask = nil }
@@ -362,7 +365,10 @@ final class SettingsModel: ObservableObject {
                 guard status == 0 else { throw ArchiveBoxError.message("archivebox init exited with status \(status.map(String.init) ?? "unknown"). Choose the folder again to retry; see Shell for details.") }
                 state = "Starting server"
                 try await Task.detached { [runtime] in try await runtime.startCollection() }.value
-                ready = true; state = "Running"; restarting = false
+                restarting = false
+                // Clear a previous failed startup too, or the next status sample
+                // would mark this successfully started collection as failed.
+                didStart()
                 _ = await updateUsers()
                 refreshSize()
                 connectTerminal(focus: false)

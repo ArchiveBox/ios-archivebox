@@ -172,7 +172,7 @@ final class Runtime: Sendable {
                                  "archivebox/archivebox:latest", "/bin/sh", "-c",
                                  "archivebox init && archivebox config --set BASE_URL=\(address.absoluteString)"])
             }
-            try runContainer()
+            try await runContainer()
         }
         try await waitUntilReady()
         if let bundleBuild { try bundleBuild.write(to: marker, atomically: true, encoding: .utf8) }
@@ -202,9 +202,9 @@ final class Runtime: Sendable {
                 "printf '$ archivebox init\\n'; archivebox init" + (newCollection ? " && archivebox config --set BASE_URL=\(address.absoluteString)" : "")]
     }
 
-    func startCollection() async throws { try runContainer(); try await waitUntilReady() }
+    func startCollection() async throws { try await runContainer(); try await waitUntilReady() }
 
-    private func runContainer() throws {
+    private func runContainer() async throws {
         try validateBrowserProfileAccess()
         // The bundled product always includes the agent. Keep HTTP/DNS settings
         // in ArchiveBox.conf, but deliberately override the optional-plugin default.
@@ -215,6 +215,9 @@ final class Runtime: Sendable {
                          "archivebox", "server", "--init", "0.0.0.0:5797"])
         // Dependency installs in a previous container's writable layer do not
         // survive recreation. Resolve them again without modifying the image.
+        // The server's --init must finish its migrations before an installer
+        // writes Binary rows or invokes database-backed webhook handlers.
+        try await waitUntilReady()
         _ = try command(["exec", "--workdir", "/data", name, "/app/bin/docker_entrypoint.sh",
                          "archivebox", "install", "opencode"])
     }

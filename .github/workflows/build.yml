@@ -1,9 +1,9 @@
 name: Build
 on:
   push:
-    paths-ignore: ['.github/pages/**', 'README.md', 'docs/site/**', '.github/workflows/pages.yml']
+    paths-ignore: ['.github/pages/**', 'README.md', 'docs/screenshots/**', 'docs/site/**', '.github/workflows/pages.yml']
   pull_request:
-    paths-ignore: ['.github/pages/**', 'README.md', 'docs/site/**', '.github/workflows/pages.yml']
+    paths-ignore: ['.github/pages/**', 'README.md', 'docs/screenshots/**', 'docs/site/**', '.github/workflows/pages.yml']
   workflow_run:
     workflows: ['Release apps']
     types: [completed]

@@ -132,8 +132,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
         }
         window.contentView = settingsView
         selectTab(.settings)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Background launches must not steal focus from someone using the Mac.
+        // Keep the real window rendered for window-only screenshots.
+        if CommandLine.arguments.contains("--background") {
+            window.orderBack(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         startup = Task {
             do {
                 try await Task.detached { [runtime] in
@@ -143,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
                 }.value
                 try await settings.finishStartup()
             } catch {
+                NSLog("ArchiveBox startup failed: %@", String(reflecting: error))
                 settings.didStart(error: error.localizedDescription)
             }
         }

@@ -62,7 +62,9 @@ struct SettingsView: View {
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
-                                .accessibilityLabel("Startup log, last five lines")
+                                // Labeling the selectable text group recursively
+                                // resolves SwiftUI AX labels on macOS 27.
+                                .accessibilityIdentifier("Startup log, last five lines")
                             }
                             .task {
                                 while !Task.isCancelled {

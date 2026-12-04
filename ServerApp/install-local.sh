@@ -89,4 +89,8 @@ if libc.renamex_np(os.fsencode(staged), os.fsencode(app), 2):  # RENAME_SWAP
 print('Previous signed bundle retained at:', staged)
 PY
 codesign --verify --deep --strict "$app"
-open "$app"
+if [[ "${ARCHIVEBOX_BACKGROUND:-0}" == 1 ]]; then
+    open -g "$app" --args --background
+else
+    open "$app"
+fi

@@ -2,7 +2,7 @@ name: Release apps
 on:
   push:
     branches: [main]
-    paths-ignore: ['.github/pages/**', 'README.md', 'docs/site/**', '.github/workflows/pages.yml']
+    paths-ignore: ['.github/pages/**', 'README.md', 'docs/screenshots/**', 'docs/site/**', '.github/workflows/pages.yml']
   workflow_dispatch:
     inputs:
       publish_testflight:

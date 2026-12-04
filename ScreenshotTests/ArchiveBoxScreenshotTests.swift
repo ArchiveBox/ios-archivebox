@@ -102,11 +102,13 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let homeProgress = app.buttons["sidebar.openActivity"]
         let homeSearch = app.buttons["sidebar.search"]
         let homeAdd = app.buttons["sidebar.add"]
+        // Activity can arrive before the server finishes its real collection total.
+        // Require both visible values so a cold sample cannot become the gallery image.
         let homeReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             homeHeader.isHittable && homeProgress.isHittable && homeProgress.label.contains("active crawls")
-                && homeSearch.isHittable && homeAdd.isHittable
+                && homeProgress.label.contains("snapshots ·") && homeSearch.isHittable && homeAdd.isHittable
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [homeReady], timeout: 20), .completed, "Connected Home must show live activity, Search and Add")
+        XCTAssertEqual(XCTWaiter.wait(for: [homeReady], timeout: 20), .completed, "Connected Home must show live activity, collection size, Search and Add")
         XCTAssertLessThan(homeHeader.frame.midY, homeProgress.frame.minY)
         XCTAssertLessThan(homeProgress.frame.maxY, app.buttons["sidebar.crawls"].frame.midY)
         XCTAssertGreaterThan(homeSearch.frame.midY, app.frame.minY + app.frame.height * 0.75)
@@ -127,6 +129,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                                    ("importers", "Collect from your sources", pageTextType)] {
             openScreen(id, app: app)
             assertPage(marker, app: app, type: type, screen: id)
+            if id == "add" { fillAddForm(app) }
             capture(id, app: app)
             if id == "snapshots" {
                 let snapshot = app.webViews.links.matching(NSPredicate(
@@ -189,6 +192,48 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         press(app.buttons["Done"])
         captureShareScreens()
         captureSafariExtension(app: app)
+        #endif
+    }
+
+    private func fillAddForm(_ app: XCUIApplication) {
+        // Show a real URL ready to archive instead of the empty placeholder.
+        // Dismiss the tip through its own control so the form remains usable.
+        let tip = app.webViews.buttons["Dismiss tip"].firstMatch
+        if tip.exists { press(tip) }
+        let urls = app.webViews.textViews["URLs:"].firstMatch
+        let url = "https://science.nasa.gov/mission/voyager/spacecraft/"
+        press(urls)
+        urls.typeText(url)
+        #if os(iOS)
+        if app.keyboards.firstMatch.exists {
+            let hide = app.keyboards.buttons["Hide keyboard"]
+            press(hide.exists ? hide : app.buttons["Done"].firstMatch)
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        // Editing scrolls the field above the keyboard. Restore the page's
+        // heading after dismissal instead of capturing a clipped introduction.
+        app.webViews.firstMatch.swipeDown()
+        #else
+        urls.typeKey(XCUIKeyboardKey.tab.rawValue, modifierFlags: [])
+        #endif
+        XCTAssertEqual(urls.value as? String, url)
+        // Focusing a small field can zoom WebKit without changing the native
+        // webview frame. Keep both editor edges inside that visible viewport.
+        let viewport = app.webViews.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(urls.frame.minX, viewport.minX)
+        XCTAssertLessThanOrEqual(urls.frame.maxX, viewport.maxX)
+        XCTAssertTrue(app.webViews.staticTexts["1 URL detected"].firstMatch.waitForExistence(timeout: 5))
+        capture("add-top", app: app)
+        #if os(iOS)
+        // Show the useful capture controls after checking the complete URL
+        // editor. Drag the page margin so the textarea does not consume it.
+        let web = app.webViews.firstMatch
+        let tags = web.staticTexts["Tags:"].firstMatch
+        for _ in 0..<8 where tags.frame.minY > web.frame.midY {
+            web.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(tags.isHittable)
         #endif
     }
 
@@ -528,6 +573,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         if !sidebarVisible() {
             let leavingConnectionSettings = app.secureTextFields["apiKey"].exists
             let embedded = embeddedBack(app)
+            // The Add guide scrolls the web header offscreen. Return through
+            // that same native scroll area before pressing its Back link.
+            let addContent = app.scrollViews["add.content"]
+            for _ in 0..<8 where addContent.exists && !addContent.frame.contains(embedded.frame) { addContent.swipeDown() }
             let back = embedded.exists ? embedded : app.navigationBars.buttons.firstMatch
             XCTAssertTrue(back.exists, app.debugDescription)
             press(back)
@@ -583,12 +632,12 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             self.declinePasswordPrompt()
             guard item.exists, item.isHittable else { return false }
             // Add and activity can be pinned outside the scrollable menu rows.
-            if id == "add" || id == "openActivity" { return true }
+            if id == "openActivity" || (id == "add" && !tabletTitle.exists) { return true }
             let frame = item.frame
             return frame.minY >= visibleTop && frame.maxY <= visibleBottom
         }
         // Scroll the actual sidebar surface in both compact and regular split views.
-        if id != "add" {
+        if id != "add" || tabletTitle.exists {
             for _ in 0..<6 {
                 if visible() { break }
                 surface.swipeDown()
@@ -632,9 +681,13 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             #if os(macOS)
             anchor?.scroll(byDeltaX: 0, deltaY: -250)
             #else
-            // swipeUp() on a one-line label travels only within that short
-            // frame. Drag between real elements to scroll the outer guide.
-            anchor?.press(forDuration: 0.05, thenDragTo: embeddedBack(app))
+            // The web Back link scrolls away with the form. Start in the native
+            // guide and drag toward a visible point instead of targeting it.
+            let visibleGuide = guide.frame.intersection(app.frame.insetBy(dx: 0, dy: 80))
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let start = origin.withOffset(CGVector(dx: visibleGuide.midX, dy: visibleGuide.maxY - 10))
+            let destination = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            start.press(forDuration: 0.05, thenDragTo: destination)
             #endif
         }
         XCTAssertTrue(element.isHittable, app.debugDescription)
@@ -712,6 +765,8 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // to SafariViewService. Taps rooted in ArchiveBox target the wrong PID
         // on iOS 26 and leave the sheet blocking navigation.
         let app = application
+        // A background app's remote AX tree can block while Safari owns the screen.
+        guard app.state == .runningForeground else { return }
         let prompt = app.staticTexts["Save Password?"]
         if waitForPresentation { _ = prompt.waitForExistence(timeout: dismissalTimeout) }
         // A sheet can appear between two absent-state queries. Only assert
@@ -757,6 +812,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         settings.terminate()
         app.activate()
         openScreen("add", app: app)
+        // Wait for the form before scrolling its native guide; the loading
+        // cover otherwise intercepts gestures intended for the Safari link.
+        assertPage("Create a new Crawl", app: app, screen: "add")
         let safari = app.buttons["Safari"]
         reveal(safari, app: app)
         XCTAssertTrue(safari.isHittable, app.debugDescription)
@@ -797,8 +855,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
         assertPage("Web archiving", app: browser)
         press(browser.buttons["Page Menu"])
-        // Safari exposes extension actions as menu cells, not toolbar buttons.
-        let extensionButton = browser.cells["ArchiveBox"].firstMatch
+        // Safari exposes extension actions as either buttons or menu cells.
+        let action = browser.buttons["ArchiveBox"].firstMatch
+        let extensionButton = action.exists ? action : browser.cells["ArchiveBox"].firstMatch
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 10), browser.debugDescription)
         press(extensionButton)
         let allow = browser.buttons["AllowForOneDayButton"].firstMatch
@@ -807,6 +866,25 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // empty extension host or a success state from a previous navigation.
         XCTAssertTrue(browser.staticTexts["Saved"].waitForExistence(timeout: 30), browser.debugDescription)
         XCTAssertTrue(browser.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Web archiving")).firstMatch.exists, browser.debugDescription)
+        // Saving locally precedes permission to contact the ArchiveBox host.
+        // Complete that real permission flow before capturing server success.
+        let remoteCopy = browser.buttons["View archived copy on server"]
+        if !remoteCopy.exists {
+            let sync = browser.buttons["↑"]
+            XCTAssertTrue(sync.waitForExistence(timeout: 10), browser.debugDescription)
+            XCTAssertTrue(sync.isEnabled, browser.debugDescription)
+            press(sync)
+            let serverPermission = browser.buttons["AllowForOneDayButton"].firstMatch
+            if serverPermission.waitForExistence(timeout: 3) { press(serverPermission) }
+            XCTAssertTrue(remoteCopy.waitForExistence(timeout: 30), browser.debugDescription)
+            // Reopen the popup so its initial persona lookup uses the newly
+            // granted host permission as it would on the next normal visit.
+            press(browser.buttons["Done"])
+            press(browser.buttons["Page Menu"])
+            press(extensionButton)
+        }
+        XCTAssertTrue(remoteCopy.waitForExistence(timeout: 30), browser.debugDescription)
+        XCTAssertFalse(browser.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Unable to load personas")).firstMatch.exists)
         capture("safari-extension", app: browser)
     }
 

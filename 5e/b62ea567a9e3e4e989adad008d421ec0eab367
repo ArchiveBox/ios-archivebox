@@ -1,0 +1,39 @@
+ServerApp/Sources/Runtime.swift
+  s_39f9777abf7410::t_db448df0e9ed5b 175,205,207,218-220
+ServerApp/Sources/Settings.swift
+  s_ccb9f4e30188f8::t_aaf0b58ffc246b 21,24-34,80,83,116,149-150
+ServerApp/Sources/SettingsModel.swift
+  s_e992494a266dfb::t_0eaa9ba2bf5402 336-338,368-371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5eb62ea567a9e3e4e989adad008d421ec0eab367",
+  "prompts": {},
+  "sessions": {
+    "s_39f9777abf7410": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23db8-da46-70e0-b8a5-f0145c7e097f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_ccb9f4e30188f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fa9-872a-7b21-a50e-0865750d543d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_e992494a266dfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b00-614e-76e3-8c96-eb0b6a9dc69d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

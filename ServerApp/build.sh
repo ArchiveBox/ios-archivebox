@@ -32,7 +32,9 @@ codesign --force --options runtime --timestamp --sign "$signing_identity" "$app/
 ditto "$assets/vendor/package/Payload" "$app/Contents/Resources/runtime"
 cp "$assets/payload/images.tar" "$assets/payload/vmlinux" "$app/Contents/Resources/"
 cp "$assets/vendor/container/LICENSE" "$app/Contents/Resources/APPLE-CONTAINER-LICENSE"
-swift build --build-system native --arch arm64 -c release -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+# Refresh the path dependency's build plan when ArchiveBoxCore changes, matching
+# install-local.sh; a cached plan can otherwise leave an older core in the app.
+swift build --build-system native --disable-build-manifest-caching --arch arm64 -c release -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 cp .build/release/ArchiveBoxServer "$app/Contents/MacOS/ArchiveBoxServer"
 cp -f .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/SWIFTTERM-LICENSE"
 sparkle="$PWD/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"

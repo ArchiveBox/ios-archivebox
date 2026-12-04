@@ -29,7 +29,15 @@ public struct TailscaleNetwork: Decodable, Sendable {
         // document, including its opening object and the local device entry.
         let result = try await ProcessCommand.runAsync(executable, ["status", "--json"], timeout: 8, outputLimit: nil)
         guard result.status == 0 else { throw ArchiveBoxError.message("Tailscale’s device list is unavailable. Open Tailscale and connect, or paste device names below.") }
-        let status = try JSONDecoder().decode(TailscaleNetwork.self, from: Data(result.output.utf8))
+        let status: TailscaleNetwork
+        do { status = try JSONDecoder().decode(TailscaleNetwork.self, from: Data(result.output.utf8)) }
+        catch {
+            // Log parser context rather than the private tailnet device list.
+            NSLog("ArchiveBox Tailscale status decode failed: bytes=%ld startsObject=%d endsObject=%d error=%@",
+                  result.output.utf8.count, result.output.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? 1 : 0,
+                  result.output.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}") ? 1 : 0, String(describing: error))
+            throw error
+        }
         guard status.BackendState == "Running" else { throw ArchiveBoxError.message("Tailscale is not connected. Open Tailscale, connect, and search again.") }
         return status
     }

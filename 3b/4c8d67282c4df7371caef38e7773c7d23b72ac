@@ -1,0 +1,19 @@
+scripts/capture-mac-window.swift
+  s_8506f496baed7a::t_17c80bb26aa542 16-19,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b4c8d67282c4df7371caef38e7773c7d23b72ac",
+  "prompts": {},
+  "sessions": {
+    "s_8506f496baed7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a242ac-7291-70a3-93b9-db0f7ceca510",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

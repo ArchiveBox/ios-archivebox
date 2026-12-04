@@ -13,14 +13,17 @@ Task { @MainActor in
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         let windows = content.windows.filter {
             $0.owningApplication?.bundleIdentifier == "io.archivebox.ArchiveBox" && $0.frame.width >= 500
-        }
-        guard windows.count == 1, let window = windows.first else { fail("Expected one visible ArchiveBox window") }
+        }.sorted { $0.frame.width * $0.frame.height > $1.frame.width * $1.frame.height }
+        // SwiftUI sheets appear as additional windows. The app has one Window
+        // scene; capture its larger parent, including its attached sheet.
+        guard let window = windows.first else { fail("Expected a visible ArchiveBox window") }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let configuration = SCStreamConfiguration()
         configuration.width = Int(window.frame.width * CGFloat(filter.pointPixelScale))
         configuration.height = Int(window.frame.height * CGFloat(filter.pointPixelScale))
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
+        configuration.includeChildWindows = true
         // WindowServer owns the rounded window shape. Preserve its transparency;
         // flattening it against the default black background corrupts the corners.
         configuration.shouldBeOpaque = false

@@ -16,6 +16,7 @@ mkdir -p "$stage_dir/_includes" "$stage_dir/docs/screenshots" "$stage_dir/App/Ap
 cp "$repo_dir/README.md" "$stage_dir/_includes/README.md"
 cp "$site_dir/_includes/hero-gallery.html" "$stage_dir/_includes/"
 cp "$repo_dir/docs/screenshots/"{library-mac,home-iphone,extension-popup,connection-mac,archive-mac,archive-iphone,persona,connection-iphone,share-iphone,server-mac,server-shell,server-activity,server-clients,settings}.png "$stage_dir/docs/screenshots/"
+cp "$repo_dir/docs/screenshots/FRAME-LICENSE.txt" "$stage_dir/docs/screenshots/"
 cp -R "$repo_dir/docs/icons" "$stage_dir/docs/"
 cp "$repo_dir/App/AppIcon.icon/Assets/ArchiveBox.png" "$stage_dir/App/AppIcon.icon/Assets/"
 cp "$repo_dir/App/Assets.xcassets/ShareSheetGuide.imageset/share-sheet.png" "$stage_dir/App/Assets.xcassets/ShareSheetGuide.imageset/"

@@ -9,9 +9,10 @@ import re
 import shutil
 import struct
 
-CLIENT = "onboarding setup-choices setup-mac setup-docker connection-disconnected connection-connected add snapshots crawls agent-welcome agent activity tailscale discovery".split()
+CLIENT = "onboarding setup-choices setup-mac setup-docker connection-disconnected connection-connected add snapshots snapshot-detail importers crawls agent-welcome agent activity tailscale discovery".split()
 SERVER = "startup onboarding create-admin client-setup network tailscale-guide https certificate-options clients add-user shell admin activity collection choose-collection".split()
-EXPECTED = {'iphone': ['home', *CLIENT], 'macos': CLIENT, 'server': SERVER}
+SHARING = 'share-accepted share-tags share-removal-confirmation share-removed safari-extension'.split()
+EXPECTED = {'iphone': ['home', *CLIENT, *SHARING], 'macos': CLIENT, 'server': SERVER}
 LABELS = {'iphone': 'iPhone', 'macos': 'Mac', 'server': 'ArchiveBox Server for Mac'}
 
 

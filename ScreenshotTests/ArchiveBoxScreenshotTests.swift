@@ -122,11 +122,21 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Match the committed web heading, not a count that varies with the collection.
         let crawlsMarker = "Crawl Jobs"
         for (id, marker, type) in [("add", "Create a new Crawl", pageTextType),
-                                   ("snapshots", "ArchiveBox Test Page", snapshotMarkerType),
-                                   ("crawls", crawlsMarker, pageTextType)] {
+                                   ("snapshots", "Digital preservation - Wikipedia", snapshotMarkerType),
+                                   ("crawls", crawlsMarker, pageTextType),
+                                   ("importers", "Collect from your sources", pageTextType)] {
             openScreen(id, app: app)
             assertPage(marker, app: app, type: type, screen: id)
             capture(id, app: app)
+            if id == "snapshots" {
+                let snapshot = app.webViews.links.matching(NSPredicate(
+                    format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
+                    "Digital preservation", "Digital preservation")).firstMatch
+                scrollTo(snapshot, app: app)
+                press(snapshot)
+                assertPage("en.wikipedia.org/wiki/Digital_preservation", app: app)
+                capture("snapshot-detail", app: app)
+            }
             if id == "add" {
                 // Exercise the separate native guide scroll area on both
                 // platforms; the gallery above still shows the initial form.
@@ -167,6 +177,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         press(discover)
         XCTAssertTrue(app.buttons["discovery.search"].waitForExistence(timeout: 10), app.debugDescription)
         capture("discovery", app: app)
+        #if os(iOS)
+        press(app.buttons["Done"])
+        captureShareScreens()
+        captureSafariExtension(app: app)
+        #endif
     }
 
     private func dismissAgentWelcome(_ button: XCUIElement, app: XCUIApplication) {
@@ -248,7 +263,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let screens: [(String, String)] = [
             ("add", "Create a new Crawl"), ("agent", "New session"),
             ("crawls", "Crawl Jobs"), ("schedules", "Search Scheduled Crawls"),
-            ("snapshots", "ArchiveBox Test Page"), ("results", "Search Archive Results"),
+            ("snapshots", "Digital preservation - Wikipedia"), ("results", "Search Archive Results"),
             ("tags", "All tags"), ("admin", "Recent Actions"),
             ("users", "Search users"), ("personas", "Search personas"),
             ("keys", "Search API Keys"), ("webhooks", "Find a rule"),
@@ -724,18 +739,78 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
     }
 
     #if os(iOS)
+    private func captureSafariExtension(app: XCUIApplication) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.terminate()
+        app.activate()
+        openScreen("add", app: app)
+        let safari = app.buttons["Safari"]
+        reveal(safari, app: app)
+        XCTAssertTrue(safari.isHittable, app.debugDescription)
+        press(safari)
+        let instructions = app.alerts["Enable ArchiveBox in Safari"]
+        XCTAssertTrue(instructions.waitForExistence(timeout: 5), app.debugDescription)
+        instructions.buttons["OK"].tap()
+        if !settings.navigationBars["ArchiveBox"].waitForExistence(timeout: 5) {
+            let apps = settings.buttons["Apps"]
+            for _ in 0..<12 where !apps.isHittable { settings.swipeUp() }
+            XCTAssertTrue(apps.isHittable, settings.debugDescription)
+            apps.tap()
+            let safariSettings = settings.buttons["Safari"]
+            for _ in 0..<30 where !safariSettings.isHittable { settings.swipeUp() }
+            XCTAssertTrue(safariSettings.isHittable, settings.debugDescription)
+            safariSettings.tap()
+            let extensions = settings.cells["WEB_EXTENSIONS"]
+            for _ in 0..<20 where !extensions.isHittable {
+                if extensions.frame.minY < 116 { settings.swipeDown(velocity: .slow) }
+                else { settings.swipeUp(velocity: .slow) }
+            }
+            XCTAssertTrue(extensions.isHittable, settings.debugDescription)
+            extensions.tap()
+            let archiveBox = settings.cells["io.archivebox.ArchiveBox.Safari"]
+            XCTAssertTrue(archiveBox.waitForExistence(timeout: 5), settings.debugDescription)
+            archiveBox.tap()
+        }
+        XCTAssertTrue(settings.navigationBars["ArchiveBox"].waitForExistence(timeout: 5), settings.debugDescription)
+        let enabled = settings.switches.firstMatch
+        XCTAssertTrue(enabled.exists, settings.debugDescription)
+        if (enabled.value as? String) != "1" { press(enabled.switches.firstMatch) }
+        XCTAssertEqual(enabled.value as? String, "1", settings.debugDescription)
+        let browser = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        browser.activate()
+        let address = browser.textFields["Address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 10), browser.debugDescription)
+        press(address)
+        address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
+        assertPage("Web archiving", app: browser)
+        press(browser.buttons["Page Menu"])
+        let extensionButton = browser.buttons.containing(NSPredicate(format: "label CONTAINS %@", "ArchiveBox")).firstMatch
+        XCTAssertTrue(extensionButton.waitForExistence(timeout: 10), browser.debugDescription)
+        press(extensionButton)
+        let allow = browser.buttons["AllowForOneDayButton"].firstMatch
+        if allow.waitForExistence(timeout: 3) { press(allow) }
+        // Opening the current popup saves the actual page. Do not publish an
+        // empty extension host or a success state from a previous navigation.
+        XCTAssertTrue(browser.staticTexts["Saved"].waitForExistence(timeout: 30), browser.debugDescription)
+        XCTAssertTrue(browser.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Web archiving")).firstMatch.exists, browser.debugDescription)
+        capture("safari-extension", app: browser)
+    }
+
     private func captureShareScreens() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         let address = safari.textFields["Address"]
         XCTAssertTrue(address.waitForExistence(timeout: 10), safari.debugDescription)
         press(address)
-        address.typeText("https://example.com/?native-gallery-share=\(UUID().uuidString)\n")
-        assertPage("Example Domain", app: safari)
-        let share = safari.buttons["Share"]
+        address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
+        assertPage("Web archiving", app: safari)
+        // Website share buttons also appear under Safari. Target Safari's native
+        // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.
+        let share = safari.toolbars.buttons["Share"].firstMatch
         if !share.exists { press(safari.buttons["Page Menu"]) }
-        XCTAssertTrue(share.waitForExistence(timeout: 15), safari.debugDescription)
-        press(share)
+        let nativeShare = share.exists ? share : safari.buttons["Share"].firstMatch
+        XCTAssertTrue(nativeShare.waitForExistence(timeout: 15), safari.debugDescription)
+        press(nativeShare)
         let more = safari.cells["More"]
         XCTAssertTrue(more.waitForExistence(timeout: 5), safari.debugDescription)
         press(more)

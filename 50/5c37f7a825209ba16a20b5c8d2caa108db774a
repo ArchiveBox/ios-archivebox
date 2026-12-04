@@ -1,0 +1,30 @@
+project.yml
+  s_8506f496baed7a::t_5a970e81967c65 443
+scripts/capture-app-screenshots.sh
+  s_8506f496baed7a::t_5a970e81967c65 161-166,172
+ScreenshotTests/project.yml
+  s_8506f496baed7a::t_5a970e81967c65 31
+App/MainView.swift
+  s_8506f496baed7a::t_5a970e81967c65 410-414
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_8506f496baed7a::t_5a970e81967c65 38,128,789-806
+scripts/capture-mac-window.swift
+  s_8506f496baed7a::t_5a970e81967c65 1-5,8-26,28-41
+  s_8506f496baed7a::t_291d8ae772976e 6-7,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "505c37f7a825209ba16a20b5c8d2caa108db774a",
+  "prompts": {},
+  "sessions": {
+    "s_8506f496baed7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a242ac-7291-70a3-93b9-db0f7ceca510",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+ServerApp/build.sh
+  s_ccb9f4e30188f8::t_a5bb4a678ee2a3 35-37
+Sources/ArchiveBoxCore/TailscaleNetwork.swift
+  s_ccb9f4e30188f8::t_32ad2fd2f15def 32-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57ac39b77af528903be1ec26205877440cd4f214",
+  "prompts": {},
+  "sessions": {
+    "s_ccb9f4e30188f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fa9-872a-7b21-a50e-0865750d543d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

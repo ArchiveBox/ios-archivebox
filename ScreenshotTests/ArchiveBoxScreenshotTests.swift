@@ -583,10 +583,12 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let deadline = ProcessInfo.processInfo.systemUptime + 5
             repeat {
                 let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    sidebarVisible() || app.staticTexts["Save Password?"].exists
+                    app.staticTexts["Save Password?"].exists || sidebarVisible()
                 }, object: nil)
                 XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed)
-                declinePasswordPrompt(dismissalTimeout: max(0, deadline - ProcessInfo.processInfo.systemUptime))
+                // Resolving a visible system sheet is separate from waiting
+                // for it to appear; the sidebar query can use most of that wait.
+                declinePasswordPrompt()
                 if sidebarVisible() { return }
             } while ProcessInfo.processInfo.systemUptime < deadline
             XCTFail("Returning from Settings must reveal the sidebar")

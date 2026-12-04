@@ -104,11 +104,13 @@ jobs:
       matrix:
         # Server companion screenshots are captured locally with capture-app-screenshots.sh.
         platform: [iphone, macos]
-    # iOS26 startup on the 7GB host evicted Daphne's working set and stalled
+    # Simulator startup on the 7GB host evicted Daphne's working set and stalled
     # real API/UI requests. The 14GB ARM host passed fresh gallery runs
     # 37185900511 and 37186470168 with stock Simulator services and no swap.
     # Keep Mac WebKit on stable macOS26 (macOS27 fails IOSurface creation).
-    runs-on: ${{ matrix.platform == 'iphone' && 'macos-26-xlarge' || 'macos-26' }}
+    # Safari26.5 crashes in WebLockRegistryProxy_RequestLock when the extension
+    # migrates storage. The real popup/save flow passes on iOS27.0.
+    runs-on: ${{ matrix.platform == 'iphone' && 'xcode-27-xlarge' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Set up archivebox-proxy
@@ -216,9 +218,9 @@ jobs:
         id: simulator
         uses: futureware-tech/simulator-action@c768f52966d5f70335ec77881f9806b24a52f80e
         with:
-          model: iPhone 17 Pro
+          model: iPhone 18 Pro
           os: iOS
-          os_version: '^26.5'
+          os_version: '^27.0'
           erase_before_boot: true
           wait_for_boot: true
           boot_retries: 0

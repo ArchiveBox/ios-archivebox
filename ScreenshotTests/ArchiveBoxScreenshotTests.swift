@@ -97,11 +97,24 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let homeAdd = app.buttons["sidebar.add"]
         // Activity can arrive before the server finishes its real collection total.
         // Require both visible values so a cold sample cannot become the gallery image.
-        let homeReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        func homeReady() -> Bool {
             homeHeader.isHittable && homeProgress.isHittable && homeProgress.label.contains("active crawls")
                 && homeProgress.label.contains("snapshots ·") && homeSearch.isHittable && homeAdd.isHittable
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [homeReady], timeout: 20), .completed, "Connected Home must show live activity, collection size, Search and Add")
+        }
+        // Passwords can present after Back has returned to Home. Until dismissed,
+        // it keeps the otherwise ready controls from becoming hittable.
+        let passwordPrompt = app.staticTexts["Save Password?"]
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        var ready = false
+        repeat {
+            let transition = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                passwordPrompt.exists || homeReady()
+            }, object: nil)
+            guard XCTWaiter.wait(for: [transition], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)) == .completed else { break }
+            declinePasswordPrompt()
+            ready = homeReady()
+        } while !ready && ProcessInfo.processInfo.systemUptime < deadline
+        XCTAssertTrue(ready, "Connected Home must show live activity, collection size, Search and Add")
         XCTAssertLessThan(homeHeader.frame.midY, homeProgress.frame.minY)
         XCTAssertLessThan(homeProgress.frame.maxY, app.buttons["sidebar.crawls"].frame.midY)
         XCTAssertGreaterThan(homeSearch.frame.midY, app.frame.minY + app.frame.height * 0.75)

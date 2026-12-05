@@ -701,7 +701,8 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(element.isHittable, app.debugDescription)
     }
 
-    private func assertPage(_ marker: String, app: XCUIApplication, type: XCUIElement.ElementType = .any, screen: String? = nil) {
+    private func assertPage(_ marker: String, app: XCUIApplication, type: XCUIElement.ElementType = .any, screen: String? = nil,
+                            restorePageTop: Bool = false) {
         resolveSystemPermissions()
         // Buttons expose labels while macOS text exposes AXValue. Select a
         // visible matching element, not an offscreen accessibility group.
@@ -748,6 +749,16 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(content.firstMatch.exists, "Expected rendered page: \(marker)\n\(app.debugDescription)")
         #if os(iOS)
         declinePasswordPrompt()
+        if restorePageTop {
+            let web = pages.firstMatch
+            // Visiting Add again reuses the WebKit scroll position from the form capture.
+            for _ in 0..<8 {
+                let headings = content.allElementsBoundByIndex
+                if headings.contains(where: \.isHittable) { break }
+                guard web.isHittable, headings.contains(where: { $0.frame.maxY <= web.frame.minY }) else { break }
+                web.swipeDown()
+            }
+        }
         #else
         // The snapshot grid can sit below the live progress panel. Scroll the
         // page a user would scroll before requiring its existing row to be visible.
@@ -839,7 +850,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         openScreen("add", app: app)
         // Wait for the form before scrolling its native guide; the loading
         // cover otherwise intercepts gestures intended for the Safari link.
-        assertPage("Create a new Crawl", app: app, screen: "add")
+        assertPage("Create a new Crawl", app: app, screen: "add", restorePageTop: true)
         let safari = app.buttons["Safari"]
         reveal(safari, app: app)
         XCTAssertTrue(safari.isHittable, app.debugDescription)

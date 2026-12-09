@@ -228,7 +228,12 @@ jobs:
       - name: Capture every native app screen with XCTest
         env:
           ARCHIVEBOX_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
-        run: bash scripts/capture-app-screenshots.sh '${{ matrix.platform }}' 'build/screenshots/${{ matrix.platform }}' gallery
+        run: |
+          if [[ '${{ matrix.platform }}' == macos ]]; then
+            bash ScreenshotTests/run-mac-gallery.sh
+          else
+            bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
+          fi
       - name: Validate this complete capture group
         env:
           CAPTURE_BACKEND: ${{ env.BACKEND_REVISION }}

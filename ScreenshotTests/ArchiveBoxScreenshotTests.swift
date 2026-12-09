@@ -812,23 +812,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         #if os(macOS)
         XCTAssertEqual(app.state, .runningForeground, "Cannot capture \(name): another app covers the target window")
-        // XCTest flattens the window's transparent corners against black.
-        // Preserve WindowServer's real alpha channel in the original PNG instead.
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: output) }
-        let process = Process()
-        guard let executable = ProcessInfo.processInfo.environment["ARCHIVEBOX_MAC_CAPTURE"], !executable.isEmpty else {
-            XCTFail("Native window capture executable is missing")
-            return
-        }
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = [output.path]
-        do { try process.run() } catch { XCTFail("Window capture failed: \(error)"); return }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0, let png = try? Data(contentsOf: output) else {
-            XCTFail("Native window capture failed (\(process.terminationStatus))")
-            return
-        }
+        guard let png = captureMacWindow(name) else { return }
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         #else
         // A full-page WKWebView can make XCUIApplication's accessibility
@@ -841,6 +825,61 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    #if os(macOS)
+    private func captureMacWindow(_ name: String) -> Data? {
+        let environment = ProcessInfo.processInfo.environment
+        if let directory = environment["ARCHIVEBOX_MAC_CAPTURE_REQUESTS"] {
+            // On the hosted runner the same renderer is launched by the job
+            // shell, not XCTest, so it retains the runner's Screen Recording permission.
+            let base = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(UUID().uuidString)
+            let completion = base.appendingPathExtension("status")
+            do { try Data().write(to: base.appendingPathExtension("request"), options: .atomic) }
+            catch { XCTFail("Could not ask the runner to capture \(name): \(error)"); return nil }
+            let deadline = ProcessInfo.processInfo.systemUptime + 30
+            while !FileManager.default.fileExists(atPath: completion.path), ProcessInfo.processInfo.systemUptime < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            guard let status = try? String(contentsOf: completion, encoding: .utf8) else {
+                XCTFail("The runner did not finish capturing \(name)")
+                return nil
+            }
+            guard status == "0\n" else {
+                let log = try? String(contentsOf: base.appendingPathExtension("log"), encoding: .utf8)
+                XCTFail("Native window capture failed for \(name): \(log ?? status)")
+                return nil
+            }
+            return readNativePNG(base.appendingPathExtension("png"), name: name)
+        }
+
+        // Direct invocations keep using the same ScreenCaptureKit renderer
+        // with the local host's existing permission. Neither path flattens alpha.
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: output) }
+        let process = Process()
+        guard let executable = environment["ARCHIVEBOX_MAC_CAPTURE"], !executable.isEmpty else {
+            XCTFail("Native window capture executable is missing")
+            return nil
+        }
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = [output.path]
+        do { try process.run() } catch { XCTFail("Window capture failed: \(error)"); return nil }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            XCTFail("Native window capture failed (\(process.terminationStatus))")
+            return nil
+        }
+        return readNativePNG(output, name: name)
+    }
+
+    private func readNativePNG(_ output: URL, name: String) -> Data? {
+        guard let png = try? Data(contentsOf: output) else {
+            XCTFail("Missing original window PNG for \(name)")
+            return nil
+        }
+        return png
+    }
+    #endif
 
     #if os(iOS)
     private func captureSafariExtension(app: XCUIApplication) {

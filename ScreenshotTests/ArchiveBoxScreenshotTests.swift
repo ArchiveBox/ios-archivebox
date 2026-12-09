@@ -106,12 +106,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         }
         // Passwords can present after Back has returned to Home. Until dismissed,
         // it keeps the otherwise ready controls from becoming hittable.
-        let passwordPrompt = app.staticTexts["Save Password?"]
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         var ready = false
         repeat {
             let transition = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                passwordPrompt.exists || homeReady()
+                self.savePasswordPromptIsVisible(in: app) || homeReady()
             }, object: nil)
             guard XCTWaiter.wait(for: [transition], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)) == .completed else { break }
             declinePasswordPrompt()
@@ -621,7 +620,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let deadline = ProcessInfo.processInfo.systemUptime + 5
             repeat {
                 let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    app.staticTexts["Save Password?"].exists || sidebarVisible()
+                    self.savePasswordPromptIsVisible(in: app) || sidebarVisible()
                 }, object: nil)
                 XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed)
                 // Resolving a visible system sheet is separate from waiting
@@ -689,8 +688,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         press(tapTarget)
         // The Passwords sheet can arrive while XCTest synthesizes this tap. If it
         // intercepted navigation, dismiss it and finish the same user action.
-        let passwordService = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        if passwordService.state != .notRunning && passwordService.staticTexts["Save Password?"].exists {
+        if savePasswordPromptIsVisible(in: app) {
             declinePasswordPrompt()
             if surface.isHittable {
                 XCTAssertTrue(visible(), "Password sheet interrupted sidebar navigation: \(item.debugDescription)")
@@ -748,14 +746,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         let content = pages.descendants(matching: type).matching(predicate)
         let deadline = ProcessInfo.processInfo.systemUptime + 30
-        #if os(iOS)
-        let passwordPrompt = app.staticTexts["Save Password?"]
-        #endif
         let rendered = NSPredicate { _, _ in
             #if os(iOS)
             // Observe the system prompt here; XCTest UI actions must run outside
             // the expectation's predicate evaluation.
-            return content.firstMatch.exists || passwordPrompt.exists
+            return self.savePasswordPromptIsVisible(in: app) || content.firstMatch.exists
             #else
             return content.firstMatch.exists
             #endif
@@ -763,7 +758,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         expectation(for: rendered, evaluatedWith: app)
         waitForExpectations(timeout: 30)
         #if os(iOS)
-        if passwordPrompt.exists {
+        if savePasswordPromptIsVisible(in: app) {
             declinePasswordPrompt(dismissalTimeout: min(5, max(0, deadline - ProcessInfo.processInfo.systemUptime)))
         }
         #endif
@@ -804,29 +799,39 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
     }
 
     #if os(iOS)
+    private var passwordService: XCUIApplication {
+        XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+    }
+
+    private func savePasswordPromptIsVisible(in app: XCUIApplication) -> Bool {
+        let service = passwordService
+        guard service.state != .notRunning, service.buttons["Not Now"].exists else { return false }
+        // The system sheet can cover ArchiveBox without projecting its title
+        // into ArchiveBox's AX tree. Look in the process that owns the buttons.
+        if service.staticTexts["Save Password?"].exists { return true }
+        // Older layouts can expose the title in the foreground app instead.
+        return app.state == .runningForeground && app.staticTexts["Save Password?"].exists
+    }
+
     private func declinePasswordPrompt(dismissalTimeout: TimeInterval = 5, waitForPresentation: Bool = false) {
-        // The sheet is visible in ArchiveBox's AX tree, but its controls belong
-        // to SafariViewService. Taps rooted in ArchiveBox target the wrong PID
-        // on iOS 26 and leave the sheet blocking navigation.
         let app = application
-        // A background app's remote AX tree can block while Safari owns the screen.
-        guard app.state == .runningForeground else { return }
-        let prompt = app.staticTexts["Save Password?"]
-        if waitForPresentation { _ = prompt.waitForExistence(timeout: dismissalTimeout) }
-        // A sheet can appear between two absent-state queries. Only assert
-        // dismissal after handling it; later presentations go through the
-        // same helper from the next UI action or interruption monitor.
-        guard prompt.exists else { return }
-        let passwords = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let notNow = passwords.buttons["Not Now"]
+        let visible = { self.savePasswordPromptIsVisible(in: app) }
+        if waitForPresentation {
+            let appeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in visible() }, object: nil)
+            _ = XCTWaiter.wait(for: [appeared], timeout: dismissalTimeout)
+        }
+        guard visible() else { return }
+        let notNow = passwordService.buttons["Not Now"]
         // The remote sheet enters AX before its presentation finishes.
         // Wait on its button before tapping: iOS drops touches during that
         // transition (UIKit logs ignoreInteractionEvents=1).
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: notNow)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: dismissalTimeout), .completed)
+        guard visible() else { return }
         notNow.tap()
-        XCTAssertTrue(prompt.waitForNonExistence(timeout: dismissalTimeout), "The disposable API key must not be saved to Passwords")
-        XCTAssertFalse(prompt.exists, "The disposable API key must not be saved to Passwords")
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !visible() }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: dismissalTimeout), .completed,
+                       "The disposable API key must not be saved to Passwords")
     }
     #endif
 

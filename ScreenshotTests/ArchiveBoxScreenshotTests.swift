@@ -1,4 +1,7 @@
 import XCTest
+#if os(macOS)
+import Synchronization
+#endif
 #if os(iOS)
 import UIKit
 #endif
@@ -829,27 +832,37 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
     #if os(macOS)
     private func captureMacWindow(_ name: String) -> Data? {
         let environment = ProcessInfo.processInfo.environment
-        if let directory = environment["ARCHIVEBOX_MAC_CAPTURE_REQUESTS"] {
-            // On the hosted runner the same renderer is launched by the job
-            // shell, not XCTest, so it retains the runner's Screen Recording permission.
-            let base = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(UUID().uuidString)
-            let completion = base.appendingPathExtension("status")
-            do { try Data().write(to: base.appendingPathExtension("request"), options: .atomic) }
-            catch { XCTFail("Could not ask the runner to capture \(name): \(error)"); return nil }
-            let deadline = ProcessInfo.processInfo.systemUptime + 30
-            while !FileManager.default.fileExists(atPath: completion.path), ProcessInfo.processInfo.systemUptime < deadline {
-                Thread.sleep(forTimeInterval: 0.05)
+        if let address = environment["ARCHIVEBOX_MAC_CAPTURE_URL"] {
+            // Xcode's runner has outbound network access but no permission to
+            // write in the separate shell's directory. Only call its loopback broker.
+            guard let url = URL(string: address), url.scheme == "http", url.host == "127.0.0.1",
+                  url.port != nil, url.path == "/capture",
+                  let token = environment["ARCHIVEBOX_MAC_CAPTURE_TOKEN"], !token.isEmpty else {
+                XCTFail("Invalid native window capture broker configuration")
+                return nil
             }
-            guard let status = try? String(contentsOf: completion, encoding: .utf8) else {
+            var request = URLRequest(url: url, timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let done = DispatchSemaphore(value: 0)
+            let result = Mutex<(Data?, Int, String?)>((nil, 0, nil))
+            let task = URLSession.shared.dataTask(with: request) { data, response, error in
+                result.withLock { $0 = (data, (response as? HTTPURLResponse)?.statusCode ?? 0, error?.localizedDescription) }
+                done.signal()
+            }
+            task.resume()
+            guard done.wait(timeout: .now() + 30) == .success else {
+                task.cancel()
                 XCTFail("The runner did not finish capturing \(name)")
                 return nil
             }
-            guard status == "0\n" else {
-                let log = try? String(contentsOf: base.appendingPathExtension("log"), encoding: .utf8)
-                XCTFail("Native window capture failed for \(name): \(log ?? status)")
+            let (bytes, status, error) = result.withLock { $0 }
+            guard status == 200, let png = bytes else {
+                let detail = bytes.flatMap { String(data: $0, encoding: .utf8) } ?? error ?? "HTTP \(status)"
+                XCTFail("Native window capture failed for \(name): \(detail)")
                 return nil
             }
-            return readNativePNG(base.appendingPathExtension("png"), name: name)
+            return png
         }
 
         // Direct invocations keep using the same ScreenCaptureKit renderer

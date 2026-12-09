@@ -141,10 +141,32 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             if id == "add" { fillAddForm(app) }
             capture(id, app: app)
             if id == "snapshots" {
+                #if os(macOS)
+                // WKWebView can expose the anchor as text, so do not require a Link.
+                // A partial title also matches the separate "Select snapshot" checkbox.
+                let title = "Spacecraft - NASA Science"
+                let matches = NSPredicate(format: "label ==[c] %@ OR CAST(value, 'NSString') ==[c] %@", title, title)
+                let links = app.webViews.links.matching(matches)
+                let titles = app.webViews.descendants(matching: .any).matching(matches)
+                func visibleTitle() -> XCUIElement? {
+                    links.allElementsBoundByIndex.first(where: \.isHittable)
+                        ?? titles.allElementsBoundByIndex.first(where: \.isHittable)
+                }
+                var visibleSnapshot = visibleTitle()
+                // Use the same WebKit scroll area as assertPage rather than
+                // scrollTo's fallback for the separate Agent welcome panel.
+                for _ in 0..<8 where visibleSnapshot == nil {
+                    app.webViews.firstMatch.scroll(byDeltaX: 0, deltaY: -280)
+                    visibleSnapshot = visibleTitle()
+                }
+                let snapshot = try XCTUnwrap(visibleSnapshot,
+                    "The Voyager snapshot title must be visible and clickable")
+                #else
                 let snapshot = app.webViews.descendants(matching: snapshotMarkerType).matching(NSPredicate(
                     format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
                     "Spacecraft", "Spacecraft")).firstMatch
                 scrollTo(snapshot, app: app)
+                #endif
                 press(snapshot)
                 assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app)
                 // The URL is in the parent header and appears before the saved

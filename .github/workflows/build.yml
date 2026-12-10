@@ -10,21 +10,25 @@ on:
     branches: [main]
 permissions:
   contents: read
-concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
-  # A failed release emits workflow_run too, but its build below is skipped.
-  # Do not let that empty follow-up cancel validation of the original push.
-  cancel-in-progress: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # A no-op push release must leave the original build in place. Manual
+    # releases can finish a previously reserved commit without advancing main.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.head_sha != github.sha ||
+      github.event.workflow_run.event == 'workflow_dispatch'))
+    concurrency:
+      group: ${{ github.event_name == 'workflow_run' && format('build-post-release-{0}', github.run_id) || format('build-{0}', github.event.pull_request.number || github.ref) }}
+      cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with:
           # Release apps commits with GITHUB_TOKEN, which does not emit push workflows.
-          # Resolve the resulting main HEAD after that workflow completes.
-          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
+          # workflow_run's SHA is the resulting main HEAD at completion.
+          ref: ${{ github.sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: '10.33.2'

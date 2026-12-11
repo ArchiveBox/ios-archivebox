@@ -969,11 +969,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         if (enabled.value as? String) != "1" { press(enabled.switches.firstMatch) }
         XCTAssertEqual(enabled.value as? String, "1", settings.debugDescription)
         let browser = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        browser.activate()
-        let address = browser.textFields["Address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10), browser.debugDescription)
-        press(address)
-        address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
+        // This capture exercises the extension, not Safari's address editor.
+        // Let iOS open the same real page before interacting with the native menu.
+        browser.open(URL(string: "https://en.wikipedia.org/wiki/Web_archiving")!)
         assertPage("Web archiving", app: browser)
         press(browser.buttons["Page Menu"])
         // Safari exposes extension actions as either buttons or menu cells.

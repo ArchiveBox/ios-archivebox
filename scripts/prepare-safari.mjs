@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const revision = '9f90f9cf1a53819fee6412dc9a8affbe54ad6a64'; // Shared server registry and server-scoped submissions
+const revision = '78cb550f413c4bf9cfa8e97a65d451197bddfa24'; // Shared server registry and server-scoped submissions
 const source = resolve(process.env.ARCHIVEBOX_EXTENSION_SOURCE || resolve(root, '../archivebox-browser-extension'));
 const output = resolve(root, 'SafariWebExtension/Resources');
 const run = (program, args, cwd = root) => execFileSync(program, args, { cwd, stdio: 'inherit' });

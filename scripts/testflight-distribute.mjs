@@ -39,7 +39,7 @@ const pending = new Set(env.RELEASE_PLATFORM === 'both' ? ['IOS', 'MAC_OS'] : [e
 const publicErrors = [];
 const deadline = Date.now() + 60 * 60 * 1000;
 while (pending.size && Date.now() < deadline) {
-  const query = new URLSearchParams({ 'filter[app]': env.ASC_APP_ID, 'filter[version]': env.RELEASE_BUILD, include: 'preReleaseVersion', limit: '20' });
+  const query = new URLSearchParams({ 'filter[app]': env.ASC_APP_ID, 'filter[version]': env.RELEASE_BUILD, include: 'preReleaseVersion,buildBetaDetail,betaGroups', limit: '20' });
   const result = await api(`builds?${query}`);
   for (const build of result.data) {
     const version = result.included?.find(item => item.type === 'preReleaseVersions' && item.id === build.relationships.preReleaseVersion.data.id)?.attributes;
@@ -51,7 +51,22 @@ while (pending.size && Date.now() < deadline) {
     if (build.attributes.usesNonExemptEncryption == null) {
       await api(`builds/${build.id}`, 'PATCH', { data: { type: 'builds', id: build.id, attributes: { usesNonExemptEncryption: false } } });
     }
-    await api(`betaGroups/${env.ASC_GROUP_ID}/relationships/builds`, 'POST', { data: [{ type: 'builds', id: build.id }] });
+    // A VALID upload can still be processing in TestFlight. Use the exact
+    // build's internal testing state before assigning it to a beta group.
+    const detailId = build.relationships.buildBetaDetail?.data?.id;
+    const internal = result.included?.find(item => item.type === 'buildBetaDetails' && item.id === detailId)?.attributes.internalBuildState;
+    if (internal === 'PROCESSING_EXCEPTION' || internal === 'EXPIRED') {
+      throw new Error(`${version.platform} internal TestFlight: ${internal}`);
+    }
+    if (internal !== 'READY_FOR_BETA_TESTING' && internal !== 'IN_BETA_TESTING') {
+      console.log(`${version.platform} internal TestFlight: ${internal ?? 'awaiting build beta details'}`);
+      continue;
+    }
+    // Automatic distribution may already have added this build. Always
+    // confirm membership from the group's side before reporting success.
+    if (!build.relationships.betaGroups?.data?.some(item => item.id === env.ASC_GROUP_ID)) {
+      await api(`builds/${build.id}/relationships/betaGroups`, 'POST', { data: [{ type: 'betaGroups', id: env.ASC_GROUP_ID }] });
+    }
     let page = `betaGroups/${env.ASC_GROUP_ID}/relationships/builds?limit=200`;
     let assigned = false;
     while (page && !assigned) {

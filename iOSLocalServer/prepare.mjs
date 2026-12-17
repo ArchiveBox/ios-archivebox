@@ -21,15 +21,20 @@ if (createHash('sha256').update(source).digest('hex') !== '3e121b7720c7e22da327e
 }
 const index = 'node_modules/index.sqlite3';
 await writeFile(index, gunzipSync(source));
-const accounts = execFileSync('sqlite3', [index, `
+// The snapshot is shared by every install. Only system records may
+// precede the device-specific machine, persona and administrator.
+const records = execFileSync('sqlite3', [index, `
     PRAGMA foreign_keys=ON;
     PRAGMA secure_delete=ON;
     DELETE FROM auth_user WHERE username='demo';
     PRAGMA foreign_key_check;
     SELECT username, password LIKE '!%' FROM auth_user;
     SELECT count(*) FROM api_apitoken;
+    SELECT count(*) FROM machine_machine;
+    SELECT count(*) FROM personas_persona;
+    SELECT count(*) FROM core_snapshot;
 `], {encoding: 'utf8'});
-if (accounts.trim() !== '1\nsystem|1\n0') throw Error('Unexpected accounts in the ArchiveBox index');
+if (records.trim() !== '1\nsystem|1\n0\n0\n0\n0') throw Error('Unexpected records in the ArchiveBox index');
 await writeFile(index + '.gz', gzipSync(await readFile(index)));
 
 execFileSync(process.execPath, ['snapshot.mjs'], {stdio: 'inherit'});

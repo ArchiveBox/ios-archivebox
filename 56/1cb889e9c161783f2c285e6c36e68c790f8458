@@ -1,0 +1,39 @@
+UITests/ArchiveBoxUITests.swift
+  s_8e9723319aa27b::t_b19a04941c880d 20,24,36-41
+iOSLocalServer/LocalServer.swift
+  s_8e9723319aa27b::t_9da1b0317143fe 17-18,25,48-71,73-85,87,110,113,135,190,259-260,318-331,520,522-524
+iOSLocalServer/kernel.js
+  s_557010352b5004::t_23b801bb9f7914 1,29-52,55,81,83-87,95,110-111,189,191,196-203,208,237-239
+iOSLocalServer/prepare.mjs
+  s_8e9723319aa27b::t_0d42a601bc8406 35-36
+iOSLocalServer/server.py
+  s_8e9723319aa27b::t_868385216ee604 7-96,101-102,155-156
+iOSLocalServer/setup.sh
+  s_8e9723319aa27b::t_0d3e1b3519a220 18,21-31
+iOSLocalServer/snapshot.mjs
+  s_557010352b5004::t_301a61a3d38147 1-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "561cb889e9c161783f2c285e6c36e68c790f8458",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

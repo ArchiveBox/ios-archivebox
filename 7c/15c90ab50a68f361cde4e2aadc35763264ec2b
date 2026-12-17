@@ -1,0 +1,27 @@
+App/AddURLsView.swift
+  s_8e9723319aa27b::t_8b6cd2b67cdaaf 21
+App/EmbeddedBrowser.swift
+  s_8e9723319aa27b::t_606be18969d465 17,64-67,80-83,108,151,273-319,368
+App/MainView.swift
+  s_8e9723319aa27b::t_19d273ef14b3a6 25-26,134-135,205,231-243,249,268-276,293-299,531,673,675-676,687,700-706,715,720-763,765,787
+UITests/ArchiveBoxUITests.swift
+  s_8e9723319aa27b::t_ec4d5fd3ac22e7 821-823
+iOSLocalServer/setup.sh
+  s_8e9723319aa27b::t_5e1ca0dfac46b3 45-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7c15c90ab50a68f361cde4e2aadc35763264ec2b",
+  "prompts": {},
+  "sessions": {
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

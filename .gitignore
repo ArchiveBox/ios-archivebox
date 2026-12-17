@@ -21,3 +21,6 @@ docs/site/_site/
 docs/site/.bundle/
 docs/site/vendor/
 docs/site/.jekyll-cache/
+
+iOSLocalServer/node_modules/
+iOSLocalServer/Unkernel/

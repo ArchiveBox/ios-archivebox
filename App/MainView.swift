@@ -84,13 +84,20 @@ struct MainView: View {
                 ProgressView("Opening ArchiveBox…")
             } else if settings.showsSetupGuide {
                 SetupGuide(connect: {
+                    #if os(iOS)
+                    settings.showLocalServer = false
+                    #else
+                    settings.selectConnection(.remote)
+                    #endif
                     settings.dismissSetupGuide()
                     activate(.settings)
                 }, chooseServer: { url in
                     settings.useDiscoveredServer(url); activate(.settings)
-                }, useMac: {
+                }, useLocal: {
                     #if os(macOS)
                     settings.selectConnection(.local)
+                    #else
+                    settings.showLocalServer = true
                     #endif
                     settings.dismissSetupGuide()
                     activate(.settings)

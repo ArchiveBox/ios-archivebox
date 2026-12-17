@@ -1,0 +1,204 @@
+import {BaseDisk, bundledBoot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
+import setup from './setup.sh';
+import index from './node_modules/index.sqlite3.gz';
+
+let vm, endpoint, secret, commit;
+const fail = error => postMessage({error: String(error)});
+const status = status => postMessage({status});
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function channel(...args) {
+    const ws = new WebSocket(endpoint);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => ws.send(JSON.stringify([secret, ...args]));
+    return ws;
+}
+
+// One ordered queue keeps flushes behind all preceding writes. Only copy
+// the requested views, never the guest's entire WebAssembly memory.
+async function disks(module, {fresh, imageSize, diskSize}) {
+    const ws = channel('disk');
+    const pending = [];
+    ws.onmessage = ({data}) => pending.shift().resolve(new Uint8Array(data));
+    ws.onclose = () => {
+        const error = Error('Lost access to the ArchiveBox disk.');
+        for (const request of pending) request.reject(error);
+        fail(error);
+    };
+    await new Promise((resolve, reject) => {
+        ws.addEventListener('open', resolve);
+        ws.onerror = reject;
+    });
+    function request(data) {
+        const result = Promise.withResolvers();
+        pending.push(result);
+        ws.send(data);
+        return result.promise;
+    }
+    function write(offset, views) {
+        const bytes = new Uint8Array(8 + views.reduce((n, v) => n + v.length, 0));
+        new DataView(bytes.buffer).setBigUint64(0, BigInt(offset), true);
+        let start = 8;
+        for (const v of views) { bytes.set(v, start); start += v.length; }
+        return request(bytes);
+    }
+    if (fresh) {
+        // WebKit cannot reopen a Blob stream from this file-backed worker.
+        const gzip = new Response(bundledBoot(module).datadisk).body;
+        const template = decodeKwsparse(await new Response(gzip.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+        await Promise.all(template.indices.map((block, i) => write(block * template.blockSize, [template.block(i)])));
+        // Publish only once setup succeeds. Killing the app during first-run
+        // migrations must leave the administrator setup available next time.
+        commit = () => request('commit');
+    }
+    const flushes = new FlushTracker();
+    const data = {
+        size: diskSize, persistent: true, flags: F_FLUSH, write,
+        async read(offset, views) {
+            const bytes = await request('data ' + offset + ' ' + views.reduce((n, v) => n + v.length, 0));
+            let start = 0;
+            for (const v of views) { v.set(bytes.subarray(start, start + v.length)); start += v.length; }
+        },
+        get flushSeq() { return flushes.flushSeq; },
+        whenFlushed: after => flushes.whenFlushed(after),
+        async flush() {
+            const seq = flushes.begin();
+            await request('flush');
+            flushes.done(seq);
+        },
+    };
+    return {
+        disks: [data],
+        distro: new BaseDisk({size: imageSize, read: (offset, length) => request('image ' + offset + ' ' + length)}),
+    };
+}
+
+// Terminate guest TCP on this device so captures use its network and DNS.
+const net = {
+    lookup(name) {
+        return new Promise((resolve, reject) => {
+            const ws = channel('dns', name);
+            ws.onmessage = ({data}) => { resolve(JSON.parse(data)); ws.close(); };
+            ws.onclose = () => reject(Error('DNS lookup failed'));
+        });
+    },
+    connect({host, port}, ev) {
+        const ws = channel('tcp', host, String(port));
+        let queued = 0, paused = false, ended = false;
+        ws.onmessage = ({data}) => {
+            if (data === 'connected') ev.onConnect();
+            else if (data === 'end') { ended = true; ev.onEnd(); }
+            else if (typeof data === 'string') { queued -= Number(data); ev.onDrain(); }
+            else {
+                ev.onData(new Uint8Array(data));
+                if (!paused) ws.send('resume');
+            }
+        };
+        ws.onclose = () => ev.onClose(ended ? null : Error('Connection closed'));
+        return {
+            write(bytes) { queued += bytes.length; ws.send(bytes); },
+            end() { ws.send('end'); },
+            destroy() { ws.onclose = ws.onmessage = null; ws.close(); },
+            pause() { paused = true; },
+            resume() { paused = false; ws.send('resume'); },
+            get buffered() { return queued; },
+        };
+    },
+};
+
+// Each incoming URLSession or web view connection gets its own raw vsock.
+// Preserve HTTP cookies, redirects, uploads and streaming responses.
+async function forward(id) {
+    const controller = new AbortController();
+    const guest = await vm.connect(5797, {signal: controller.signal});
+    const ws = channel('http', id);
+    ws.onclose = () => controller.abort();
+    try {
+        const writer = guest.writable.getWriter();
+        ws.onmessage = ({data}) => {
+            const op = data === 'end' ? writer.close() : writer.write(new Uint8Array(data));
+            op.then(() => ws.send('resume'), () => ws.close());
+        };
+        for await (const bytes of guest.readable) {
+            while (ws.bufferedAmount > 1048576 && ws.readyState === WebSocket.OPEN) await delay(5);
+            if (ws.readyState !== WebSocket.OPEN) break;
+            ws.send(bytes);
+        }
+        ws.send('end');
+    } finally { ws.close(); }
+}
+
+async function boot(options) {
+    ({endpoint, secret} = options);
+    status('Loading Linux…');
+    const kernel = await loadKernelModule(options.kernel, {smp: false});
+    status('Opening the data disk…');
+    vm = await createKernel({
+        kernel, cpus: 1, memoryMiB: 1536, net, ...await disks(kernel, options),
+        mounts: {'/mnt/archivebox': {fs: {'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
+    });
+    vm.exited.then(() => fail('Linux stopped.'));
+    status('Opening the collection…');
+    const process = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin], {user:'user', pty:false});
+    const input = process.stdin.getWriter();
+    await input.write(options.password + '\n');
+    process.ended.then(() => fail('ArchiveBox exited.'));
+    // First-run migrations run before Django can accept connections.
+    const starting = Promise.withResolvers();
+    for (const pipe of [process.stdout, process.stderr]) {
+        let partial = '';
+        pipe.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({write(text) {
+            const lines = (partial + text).split('\n');
+            partial = lines.pop().slice(-4096);
+            for (const line of lines) {
+                if (line.startsWith('ARCHIVEBOX_STARTUP ')) status(line.slice(19));
+                if (line === 'ARCHIVEBOX_SERVER_START') starting.resolve();
+            }
+        }})).catch(fail);
+    }
+    const fetchGuest = (path, init) => fetchOver((_, opts) => vm.connect(5797, opts), options.origin + path, init);
+    await starting.promise;
+    const deadline = AbortSignal.timeout(240000);
+    while (true) {
+        deadline.throwIfAborted();
+        const response = await fetchGuest('/health/', {signal: deadline}).catch(() => null);
+        if (response?.ok && await response.text() === 'OK') break;
+        await delay(750);
+    }
+    // /health/ is intentionally cheap. Finish the first schema construction
+    // before the native client starts its normal discovery request.
+    status('Connecting to ArchiveBox…');
+    const schema = await fetchGuest('/api/v1/openapi.json', {signal: deadline});
+    if (!schema.ok || !(await schema.json()).paths?.['/api/v1/auth/check_api_token']) {
+        throw Error('Could not load the ArchiveBox API.');
+    }
+    await vm.sync();
+    setInterval(() => vm.sync().catch(fail), 5000);
+    let token = '';
+    if (options.password) {
+        const result = await fetchGuest('/api/v1/auth/get_api_token', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username:'admin', password:options.password}),
+        });
+        options.password = '';
+        token = (await result.json()).token || '';
+    }
+    if (commit) {
+        if (!token) throw Error('Could not sign in as admin.');
+        await vm.sync();
+        await commit();
+    }
+    await input.write('ready\n');
+    await input.close();
+    const control = channel('ready');
+    control.onmessage = ({data}) => {
+        if (data === 'ready') postMessage({ready:true, token});
+        else forward(data).catch(() => {});
+    };
+    control.onclose = () => fail('Lost connection to ArchiveBox.');
+}
+
+self.onmessage = ({data}) => {
+    if (data.sync) vm?.sync().catch(fail);
+    else boot(data).catch(fail);
+};

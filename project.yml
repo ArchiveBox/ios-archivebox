@@ -35,6 +35,10 @@ targets:
     platform: iOS
     sources:
       - App
+      - iOSLocalServer/LocalServer.swift
+      - path: iOSLocalServer/Unkernel
+        type: folder
+        buildPhase: resources
       - path: LICENSE
         buildPhase: resources
     settings:

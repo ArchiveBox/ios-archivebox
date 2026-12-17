@@ -8,10 +8,10 @@ struct SetupGuide: View {
     let chooseServer: (URL) -> Void
     @State private var networkGuide = false
     @State private var discovery = false
-    let useMac: () -> Void
+    let useLocal: () -> Void
     @State private var page: Page = .welcome
 
-    private enum Page { case welcome, choices, mac, hosting, docker, python }
+    private enum Page { case welcome, choices, ios, android, mac, windows, docker, python }
     private let quickstart = URL(string: "https://github.com/ArchiveBox/ArchiveBox#quickstart")!
 
     var body: some View {
@@ -23,7 +23,9 @@ struct SetupGuide: View {
                         case .welcome: welcome
                         case .choices: choices
                         case .mac: mac
-                        case .hosting: hosting
+                        case .ios: mobile("iOS", url: "https://app.archivebox.io/")
+                        case .android: mobile("Android", url: "https://android.archivebox.io/")
+                        case .windows: windows
                         case .docker: docker
                         case .python: python
                         }
@@ -34,32 +36,30 @@ struct SetupGuide: View {
                 }
                 .id(page) // Each guide opens at the top, including after Back.
                 .accessibilityIdentifier("setup.content")
-                Divider()
-                VStack(alignment: .center, spacing: 12) {
-                    if page == .welcome {
-                        Button("Search for nearby servers", systemImage: "wifi") { discovery = true }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("setup.discover")
+                if page != .choices {
+                    Divider()
+                    VStack(alignment: .center, spacing: 12) {
+                        if page == .welcome {
+                            Button("Search for nearby servers", systemImage: "wifi") { discovery = true }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("setup.discover")
+                            Button("Connect to existing server") { connect() }
+                                .accessibilityIdentifier("setup.skip")
+                            Button("Set up ArchiveBox") { page = .choices }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("setup.choose")
+                        } else {
+                            Button("My server is ready — connect") { connect() }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("setup.connect")
+                        }
                     }
-                    if page == .welcome || page == .choices {
-                        Button("Connect to existing server") { connect() }
-                            .accessibilityIdentifier("setup.skip")
-                    }
-                    if page == .welcome {
-                        Button("Set up a new server") { page = .choices }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("setup.choose")
-                    } else if page != .choices {
-                        Button("My server is ready — connect") { connect() }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("setup.connect")
-                    }
+                    .multilineTextAlignment(.center)
+                    .controlSize(.large)
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                    .background(.background)
                 }
-                .multilineTextAlignment(.center)
-                .controlSize(.large)
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(.background)
             }
             .navigationTitle("Get started")
             .sheet(isPresented: $networkGuide) { TailscaleGuide(role: .client, connect: chooseServer) }
@@ -90,7 +90,7 @@ struct SetupGuide: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
             heading("Keep the web that matters to you.",
                     "ArchiveBox saves copies of web pages so you can revisit them after the originals change or disappear.")
-            Text("Your archive needs a home. A **server** is the computer that saves and stores your pages. It can be your Mac, another computer you manage, or a paid hosting service.")
+            Text("Your archive needs a home. An ArchiveBox **server** saves your pages and stores the files. You choose where it runs.")
             archiveDiagram
             Text("This app connects to your server to save links and browse your archive from your devices. You choose where the files live and who can access them.")
                 .foregroundStyle(.secondary)
@@ -98,25 +98,76 @@ struct SetupGuide: View {
     }
 
     private var choices: some View {
-        Group {
-            heading("Choose a home for your archive",
-                    "ArchiveBox is free and open source. You can use a computer you own or pay a company to host it.")
-            #if os(iOS)
-            choice("Use a Mac", subtitle: "Keep the files on a Mac you own. Connecting this device also needs network setup.",
-                   icon: "desktopcomputer", page: .mac, id: "mac")
-            #else
-            choice("Use a Mac", subtitle: "Keep the files on your Mac. Set up with the server app, without terminal commands.",
-                   icon: "desktopcomputer", page: .mac, id: "mac")
-            #endif
-            choice("Use a hosting service", subtitle: "Keep your archive online without leaving a computer on at home. Paid separately.",
-                   icon: "cloud", page: .hosting, id: "hosting")
-            Text("Install it yourself").font(.headline)
-            choice("Docker Compose", subtitle: "For a computer, NAS, or cloud server you manage. Includes archiving tools.",
-                   icon: "shippingbox", page: .docker, id: "docker")
-            choice("Python / uv / pip", subtitle: "For terminal users who want to manage the installation and dependencies.",
-                   icon: "terminal", page: .python, id: "python")
-            Text("Someone setting this up for you? Ask them for your ArchiveBox server address and an API key, then choose “Connect to existing server”.")
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Where do you want your data to live?")
+                .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 8)
+            Text("Your **server** is the device that downloads web pages and stores your archive.")
+            VStack(alignment: .leading, spacing: 8) {
+                Label("On and plugged in most of the time", systemImage: "powerplug")
+                Label("Over 2 GB of available RAM, ideally over 4 GB", systemImage: "memorychip")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 4)
+            HStack(spacing: 12) {
+                #if os(iOS)
+                if #available(iOS 27, *) {
+                    let pad = UIDevice.current.userInterfaceIdiom == .pad
+                    choice(pad ? "This iPad" : "This iPhone", icon: pad ? "ipad" : "iphone", id: "local",
+                           badge: "BETA", description: "Save pages here while the app is open.", action: useLocal)
+                }
+                choice("Remote server", icon: "server.rack", id: "remote",
+                       badge: "Recommended", description: "Connect to your Mac or another server.", action: connect)
+                #else
+                choice("This Mac", icon: "macbook", id: "local",
+                       description: "Save pages here with ArchiveBox Server.", action: useLocal)
+                choice("Remote server", icon: "server.rack", id: "remote",
+                       description: "Find a server nearby or enter its address.", action: connect)
+                #endif
+            }
+            Text("Set up another device")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+                .padding(.top, 12)
+            HStack(spacing: 12) {
+                choice("iOS", icon: "iphone", id: "ios") { page = .ios }
+                choice("Android", id: "android") { page = .android }
+            }
+            HStack(spacing: 12) {
+                choice("Mac", icon: "macbook", id: "mac") { page = .mac }
+                choice("Windows", id: "windows") { page = .windows }
+            }
+            HStack(spacing: 12) {
+                choice("Linux", id: "python") { page = .python }
+                choice("Docker", id: "docker") { page = .docker }
+            }
+        }
+    }
+
+    private func mobile(_ platform: String, url: String) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            heading("ArchiveBox for " + platform, "Share links from your phone and browse your archive on the go.")
+            Link("Get ArchiveBox for " + platform, destination: URL(string: url)!)
+            if platform == "iOS" {
+                detail("Save pages on an iPhone or iPad", icon: "iphone",
+                       "On iOS or iPadOS 27 or later, choose Set up ArchiveBox, then This iPhone or This iPad. Create an administrator password and choose Download and Start.")
+            }
+            detail("Connect to your server", icon: "network",
+                   "Open Connection Settings and choose your server or enter its address. Choose Get Key to sign in.")
+            networkAdvice
+        }
+    }
+
+    private var windows: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            heading("Keep your archive on Windows", "Run ArchiveBox on your PC and connect your devices with Tailscale.")
+            Link("Download ArchiveBox for Windows", destination: URL(string: "https://windows.archivebox.io/")!)
+            detail("1. Set up ArchiveBox", icon: "desktopcomputer",
+                   "Extract the ZIP, open ArchiveBox.exe and choose Set up on this PC. Create your administrator account.")
+            detail("2. Connect your devices", icon: "network",
+                   "In Connection Settings, turn on Allow access from users on my Tailscale network. Connect this device to the same network and enter your PC’s Tailscale address.")
+            networkAdvice
         }
     }
 
@@ -133,14 +184,14 @@ struct SetupGuide: View {
             detail("3. Connect this app", icon: "link",
                    "Return to Connection Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
             #if os(macOS)
-            Button("Set up on this Mac", systemImage: "desktopcomputer") { useMac() }
+            Button("Set up on this Mac", systemImage: "desktopcomputer") { useLocal() }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .accessibilityIdentifier("setup.local")
             Text("This opens Run Server Locally in Connection Settings, where you can download or start the companion.")
                 .font(.caption).foregroundStyle(.secondary)
             #else
             ShareLink("Send the Mac setup guide", item: URL(string: "https://app.archivebox.io/#your-server-your-choice")!)
-            Text("iPhone and iPad connect to a server; they don’t run one. Open the guide on your Mac to install the companion.")
+            Text("Open the guide on your Mac to install the companion.")
                 .foregroundStyle(.secondary)
             #endif
             detail("Using an iPhone, iPad, or another Mac?", icon: "network",
@@ -149,29 +200,6 @@ struct SetupGuide: View {
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("setup.findMac")
             networkAdvice
             Link("Mac server setup guide", destination: URL(string: "https://app.archivebox.io/#your-server-your-choice")!)
-        }
-    }
-
-    private var hosting: some View {
-        Group {
-            heading("Let a hosting service run it",
-                    "Your archive lives on the provider’s computers, so your home computer can be off. You pay the provider for hosting and storage.")
-            detail("1. Choose a provider", icon: "cloud",
-                   "Look for an ArchiveBox installation with support for version 0.9 or later and API keys, which this app requires. Confirm compatibility before paying.")
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Providers listed in the ArchiveBox README").font(.headline)
-                Link("Elestio ↗", destination: URL(string: "https://elest.io/open-source/archivebox")!)
-                Link("PikaPods ↗", destination: URL(string: "https://www.pikapods.com/pods?run=archivebox")!)
-                Link("Stellar Hosted ↗", destination: URL(string: "https://www.stellarhosted.com/archivebox/")!)
-                Text("Compare current prices, storage, backups, and help with setup on their sites. These are independent services; hosting is separate from this free app.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            detail("2. Set up ArchiveBox with them", icon: "person.crop.circle",
-                   "Follow the provider’s setup instructions and sign in to your new ArchiveBox website. Keep its web address and your account details.")
-            detail("3. Come back and connect", icon: "link",
-                   "Enter that web address in Connection Settings. Choose Get Key to create an API key on your server, then paste it into this app.")
-            Text("Renting an empty cloud computer (a VPS) is another option, but you’ll need to install and maintain ArchiveBox yourself. Use the Docker guide for that route.")
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -288,17 +316,37 @@ struct SetupGuide: View {
         }
     }
 
-    private func choice(_ title: String, subtitle: String, icon: String, page: Page, id: String) -> some View {
-        Button { self.page = page } label: {
-            HStack(alignment: .center, spacing: 12) {
-                detail(title, icon: icon, subtitle)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+    private func choice(_ title: String, icon: String? = nil, id: String, badge: String? = nil, description: String? = nil,
+                        action: @escaping () -> Void) -> some View {
+        let primary = description != nil
+        return Button(action: action) {
+            VStack(spacing: 8) {
+                Group {
+                    if let icon { Image(systemName: icon).resizable() }
+                    else { Image(title).resizable() }
+                }
+                .scaledToFit().frame(width: primary ? 46 : 32, height: primary ? 38 : 25)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+                Text(title).font(primary ? .headline : .subheadline.weight(.semibold))
+                if let badge {
+                    Text(badge).font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.1), in: Capsule())
+                }
+                if let description {
+                    Text(description).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor.opacity(0.15)))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, primary ? 12 : 6)
+            .padding(.vertical, primary ? 18 : 12)
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color.accentColor.opacity(primary ? 0.09 : 0.04), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.accentColor.opacity(primary ? 0.25 : 0.14)))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("setup.\(id)")

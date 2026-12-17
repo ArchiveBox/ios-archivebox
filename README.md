@@ -31,8 +31,8 @@
 ## Get started
 
 1. **Install ArchiveBox.app.** [Join TestFlight](https://testflight.apple.com/join/wUG6DS6z) on iPhone, iPad, or Mac, or find the Mac app on [GitHub Releases](https://github.com/ArchiveBox/ios-archivebox/releases).
-2. **Choose a home for your archive.** The first-run guide explains how saving works and helps you choose the Mac server app, paid hosting, Docker, or a Python installation. Already set up? Choose **Connect to existing server** to go straight to **Connection Settings**. On Mac, **Set up on this Mac** opens **Run Server Locally**.
-3. **Sign in.** Scan the connection QR in the Mac server's **Network access** settings with your iPhone Camera to fill the server address. Use **Get Key** to sign in, or explicitly reveal the server's admin QR to connect your own phone with your admin account.
+2. **Choose a home for your archive.** On iOS or iPadOS 27+, choose **This iPhone** or **This iPad** (beta) to download ArchiveBox (984 MB) and create a local administrator password. Keep the app open while archiving. On Mac, choose **This Mac**. Choose **Remote server** to find a nearby server or enter its address in **Connection Settings**.
+3. **Sign in.** Local setup on iPhone and iPad signs you in automatically. To connect to a Mac, scan the connection QR in the Mac server's **Network access** settings with your iPhone Camera to fill the server address. Use **Get Key** to sign in, or explicitly reveal the server's admin QR to connect your own phone with your admin account.
 4. **Save your first link.** Choose **Share → ArchiveBox** from any app that shares URLs.
 
 <p class="caption">Beta · Requires ArchiveBox 0.9.x or later · Mac downloads require Apple Silicon.</p>

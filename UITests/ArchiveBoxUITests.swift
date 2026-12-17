@@ -3,6 +3,38 @@ import UIKit
 
 // Run on a fresh, disposable simulator. All preferences are changed through UI.
 @MainActor
+final class LocalServerUITests: XCTestCase {
+    @available(iOS 27, *)
+    func testLocalServer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["setup.choose"].waitForExistence(timeout: 10))
+        app.buttons["setup.choose"].tap()
+        XCTAssertTrue(app.buttons["setup.local"].waitForExistence(timeout: 5))
+        app.buttons["setup.local"].tap()
+        let password = app.secureTextFields["localPassword"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        password.tap()
+        password.typeText(UUID().uuidString)
+        app.buttons["startLocalServer"].tap()
+        XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 420), app.debugDescription)
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if prompt.waitForExistence(timeout: 3), prompt.label.contains("Notifications") {
+            prompt.buttons.firstMatch.tap()
+        }
+        let save = app.buttons["saveConnection"]
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Local server"; screenshot.lifetime = .keepAlways; add(screenshot)
+        app.terminate()
+        app.launch()
+        let connected = app.buttons.matching(NSPredicate(format: "identifier == 'sidebar.openActivity' AND label CONTAINS 'Connected'")).firstMatch
+        XCTAssertTrue(connected.waitForExistence(timeout: 180), app.debugDescription)
+    }
+}
+
+@MainActor
 final class FirstRunUITests: XCTestCase {
     func testIntroductionChoicesAndPersistentSkip() {
         continueAfterFailure = false
@@ -12,15 +44,40 @@ final class FirstRunUITests: XCTestCase {
         XCTAssertFalse(app.textFields["serverURL"].exists)
         capture("Welcome", app: app)
         app.buttons["setup.choose"].tap()
-        XCTAssertTrue(app.staticTexts["Choose a home for your archive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Where do you want your data to live?"].waitForExistence(timeout: 5))
+        // Keep the platform choices parallel even on narrow phones. A list of
+        // stacked buttons can still pass every navigation assertion below.
+        XCTAssertTrue(app.buttons["setup.remote"].label.contains("Recommended"))
+        let remote = app.buttons["setup.remote"].frame
+        if #available(iOS 27, *) {
+            XCTAssertTrue(app.buttons["setup.local"].label.contains("BETA"))
+            let local = app.buttons["setup.local"].frame
+            XCTAssertLessThan(local.maxX, remote.minX)
+            XCTAssertEqual(local.midY, remote.midY, accuracy: 1)
+            XCTAssertEqual(local.width, remote.width, accuracy: 1)
+        }
+        var previousBottom = remote.maxY
+        for row in [["ios", "android"], ["mac", "windows"], ["python", "docker"]] {
+            let cards = row.map { app.buttons["setup.\($0)"].frame }
+            XCTAssertGreaterThan(cards[0].minY, previousBottom)
+            XCTAssertGreaterThan(remote.height, cards[0].height)
+            for (left, right) in zip(cards, cards.dropFirst()) {
+                XCTAssertLessThan(left.maxX, right.minX)
+                XCTAssertEqual(left.midY, right.midY, accuracy: 1)
+                XCTAssertEqual(left.width, right.width, accuracy: 1)
+            }
+            previousBottom = cards[0].maxY
+        }
         capture("Server choices", app: app)
         let routeHeadings = [
             "mac": "Keep your archive on a Mac",
-            "hosting": "Let a hosting service run it",
+            "ios": "ArchiveBox for iOS",
+            "android": "ArchiveBox for Android",
+            "windows": "Keep your archive on Windows",
             "docker": "Install with Docker Compose",
             "python": "Install the Python package",
         ]
-        for route in ["mac", "hosting", "docker", "python"] {
+        for route in ["ios", "android", "mac", "windows", "docker", "python"] {
             let choice = app.buttons["setup.\(route)"]
             let content = app.scrollViews["setup.content"]
             // At accessibility sizes a card can be taller than the viewport.
@@ -38,10 +95,11 @@ final class FirstRunUITests: XCTestCase {
             XCTAssertFalse(app.textFields["serverURL"].exists)
             capture("Setup \(route)", app: app)
             app.buttons["setup.back"].tap()
-            XCTAssertTrue(app.staticTexts["Choose a home for your archive"].waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Where do you want your data to live?"].waitForExistence(timeout: 5), app.debugDescription)
         }
-        app.buttons["setup.skip"].tap()
+        app.buttons["setup.remote"].tap()
         XCTAssertTrue(app.textFields["serverURL"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields["apiKey"].exists)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.textFields["serverURL"].waitForExistence(timeout: 10))

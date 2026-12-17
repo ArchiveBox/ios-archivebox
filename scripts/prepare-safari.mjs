@@ -30,3 +30,6 @@ cpSync(resolve(source, '.output/safari-mv3'), output, { recursive: true });
 cpSync(resolve(source, 'LICENSE'), resolve(output, 'UPSTREAM-LICENSE'));
 const manifest = JSON.parse(readFileSync(resolve(output, 'manifest.json'), 'utf8'));
 console.log(`Prepared Safari extension ${manifest.version} from ${head}${dirty ? ' (development changes)' : ''}.`);
+
+// Prepare the iOS-only WebKit runtime alongside the Safari resources before XcodeGen.
+run(process.execPath, ['iOSLocalServer/prepare.mjs']);

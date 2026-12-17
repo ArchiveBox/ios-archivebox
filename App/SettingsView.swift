@@ -65,6 +65,9 @@ final class SettingsModel {
             }
             rememberedServers = registry.servers
             if current { serverChanged(); serverText = "" }
+            #if os(iOS)
+            if configuration.server.absoluteString == LocalServer.address { localServer.stop() }
+            #endif
             ArchiveSystemIndex.connectionChanged()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -84,6 +87,8 @@ final class SettingsModel {
             localServer.cancel()
             connectionMode = .remote
             UserDefaults.standard.removeObject(forKey: "connectionMode")
+            #else
+            localServer.stop()
             #endif
             serverChanged()
             serverText = ""
@@ -311,6 +316,29 @@ final class SettingsModel {
     }
     #endif
 
+    #if os(iOS)
+    let localServer = LocalServer()
+    var showLocalServer = false
+    var usingLocalServer: Bool { LocalServer.installed && serverText == LocalServer.address }
+
+    func startLocalServer(password: String) {
+        // After a failed discovery the new key may still be awaiting its
+        // first verification. Keep it only when retrying this same server.
+        let currentKey = usingLocalServer ? tokenText : ""
+        serverChanged()
+        showLocalServer = true
+        serverText = LocalServer.installed ? LocalServer.address : ""
+        tokenText = rememberedServers.first { $0.server.absoluteString == serverText }?.token ?? currentKey
+        busy = true
+        validation = Task {
+            await testServer(localPassword: password)
+            guard !Task.isCancelled, verifiedServer != nil, !tokenText.isEmpty else { return }
+            await testToken()
+            if !Task.isCancelled, canSave { save() }
+        }
+    }
+    #endif
+
     var canSave: Bool {
         verifiedServer != nil && verifiedToken == tokenText && !tokenText.isEmpty && !busy && (persona.isEmpty || (personasLoaded && personas.contains { $0.name == persona }))
     }
@@ -345,6 +373,9 @@ final class SettingsModel {
     }
 
     func serverChanged() {
+        #if os(iOS)
+        showLocalServer = false
+        #endif
         switchingServer = false
         recoveryAttempted = false; rejectedSavedKey = nil; recoveryServer = nil
         allowsAutomaticRecoveryNavigation = true
@@ -372,7 +403,7 @@ final class SettingsModel {
         verifiedToken = nil; tokenMessage = nil; savedMessage = nil; errorMessage = nil
     }
 
-    func testServer() async {
+    func testServer(localPassword: String? = nil) async {
         NSLog("ArchiveBox connection validation %@: serverCheck started", validationDiagnosticID)
         serverReachable = false
         busy = true; errorMessage = nil; savedMessage = nil; serverError = nil
@@ -380,6 +411,22 @@ final class SettingsModel {
         personasLoaded = false; personaError = nil
         defer { if !Task.isCancelled { busy = false } }
         do {
+            #if os(iOS)
+            if localPassword != nil || usingLocalServer {
+                showLocalServer = true
+                localServer.onExit = { [weak self] message in
+                    guard let self, self.usingLocalServer else { return }
+                    self.serverReachable = false
+                    self.verifiedServer = nil
+                    self.verifiedToken = nil
+                    self.serverError = message
+                }
+                let key = try await localServer.start(password: localPassword ?? "")
+                try Task.checkCancellation()
+                serverText = LocalServer.address
+                if !key.isEmpty { tokenText = key }
+            }
+            #endif
             let server = try await client.discoverServer(serverText)
             try Task.checkCancellation()
             let changed = server.absoluteString != serverText
@@ -585,6 +632,8 @@ struct SettingsView: View {
                     .disabled(model.localServer.busy)
                 }
                 if model.connectionMode == .local { LocalServerSection(model: model) }
+                #else
+                if #available(iOS 27, *) { LocalServerSection(model: model) }
                 #endif
 
                 if showRemoteFields {
@@ -618,33 +667,34 @@ struct SettingsView: View {
                         Text("Paste the web address of your ArchiveBox server, not archivebox.io. The connection is checked automatically. Requires ArchiveBox 0.9 or later. Use http:// if your server doesn’t use HTTPS.")
                     }
                 }
-                Section {
-                    SecureField("API key", text: Binding(get: { model.tokenText }, set: {
-                        model.tokenChanged(); model.tokenText = $0; model.scheduleValidation()
-                    }), prompt: Text("Paste your API key"))
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled().focused($focusedField, equals: .token)
-                    .accessibilityIdentifier("apiKey")
-                    HStack(alignment: .firstTextBaseline) {
-                        if let message = model.tokenMessage { status(message).font(.subheadline) }
-                        Spacer(minLength: 12)
-                        Button("Get Key") { model.openAdmin(model.apiKeysURL) }
-                            .buttonStyle(.borderless)
-                            .disabled(model.apiKeysURL == nil).accessibilityIdentifier("getAPIKey")
+                if showAPIKey {
+                    Section {
+                        SecureField("API key", text: Binding(get: { model.tokenText }, set: {
+                            model.tokenChanged(); model.tokenText = $0; model.scheduleValidation()
+                        }), prompt: Text("Paste your API key"))
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled().focused($focusedField, equals: .token)
+                        .accessibilityIdentifier("apiKey")
+                        HStack(alignment: .firstTextBaseline) {
+                            if let message = model.tokenMessage { status(message).font(.subheadline) }
+                            Spacer(minLength: 12)
+                            Button("Get Key") { model.openAdmin(model.apiKeysURL) }
+                                .buttonStyle(.borderless)
+                                .disabled(model.apiKeysURL == nil).accessibilityIdentifier("getAPIKey")
+                        }
+                        if let error = model.tokenError {
+                            Text(error).foregroundStyle(.red)
+                            Button("Retry verification and save") { model.scheduleValidation() }
+                                .disabled(model.busy || model.verifiedServer == nil || model.tokenText.isEmpty)
+                                .accessibilityIdentifier("retryAPIKey")
+                        }
+                    } header: { Text("API key") } footer: {
+                        Text("Choose Get Key and sign in to your server. Your API key is configured automatically after login. You can also paste a key here.")
                     }
-                    if let error = model.tokenError {
-                        Text(error).foregroundStyle(.red)
-                        Button("Retry verification and save") { model.scheduleValidation() }
-                            .disabled(model.busy || model.verifiedServer == nil || model.tokenText.isEmpty)
-                            .accessibilityIdentifier("retryAPIKey")
-                    }
-                } header: { Text("API key") } footer: {
-                    Text("Choose Get Key and sign in to your server. Your API key is configured automatically after login. You can also paste a key here.")
                 }
-
 
                 if let message = model.errorMessage {
                     Section { Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.red).accessibilityIdentifier("settingsError") }
@@ -694,7 +744,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("saveConnection")
                 }
                 ToolbarItem(placement: .status) {
-                    if model.busy {
+                    if model.busy && showAPIKey {
                         VStack(alignment: .leading) {
                             Text("Testing connection…")
                             StartupProgressView()
@@ -715,11 +765,19 @@ struct SettingsView: View {
         #endif
     }
 
+    private var showAPIKey: Bool {
+        #if os(iOS)
+        showRemoteFields || (model.usingLocalServer && model.verifiedServer != nil)
+        #else
+        true
+        #endif
+    }
+
     private var showRemoteFields: Bool {
         #if os(macOS)
         model.connectionMode == .remote
         #else
-        true
+        !model.showLocalServer
         #endif
     }
 

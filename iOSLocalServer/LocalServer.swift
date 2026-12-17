@@ -1,0 +1,448 @@
+import ArchiveBoxCore
+import CryptoKit
+import Network
+import SwiftUI
+import WebKit
+
+@MainActor @Observable
+final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    static let directory = URL.applicationSupportDirectory.appending(path: "ArchiveBox", directoryHint: .isDirectory)
+    static let disk = directory.appending(path: "archivebox.img")
+    static let diskSize = 8 * 1024 * 1024 * 1024
+    static var installed: Bool { FileManager.default.fileExists(atPath: disk.path) }
+    static var address: String { "http://127.0.0.1:\(UserDefaults.standard.integer(forKey: "localServerPort"))" }
+    var status: String?
+    var running = false
+    private var webView: WKWebView?
+    private var listener: NWListener?
+    private var sockets: NWListener?
+    @ObservationIgnored private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var pending: [String: NWConnection] = [:]
+    private var control: NWConnection?
+    private var secret = UUID().uuidString
+    private var options: [String: Any] = [:]
+    private var startup: CheckedContinuation<String, Error>?
+    var onExit: ((String) -> Void)?
+
+    // The system image can be replaced independently of the user's sparse ext4 disk.
+    // Verify before publishing it. A failed download must never become a boot image.
+    @concurrent
+    private static func image() async throws -> URL {
+        let version = "0.9.80rc5-7ce384f4769b"
+        let digest = "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8"
+        let dir = await directory
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var image = dir.appending(path: version + ".erofs")
+        if !FileManager.default.fileExists(atPath: image.path) {
+            let source = URL(string: "https://vm.archivebox.io/runtime/artifacts/\(version)/archivebox.erofs")!
+            let (file, response) = try await URLSession.shared.download(from: source)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            var hash = SHA256()
+            while let chunk = try handle.read(upToCount: 1024 * 1024) {
+                try Task.checkCancellation()
+                hash.update(data: chunk)
+            }
+            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == digest else {
+                throw ArchiveBoxError.message("Couldn’t verify the ArchiveBox download.")
+            }
+            try FileManager.default.moveItem(at: file, to: image)
+        }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try image.setResourceValues(values)
+        return image
+    }
+
+    func start(password: String) async throws -> String {
+        if running { return "" }
+        guard status == nil else { throw ArchiveBoxError.message("ArchiveBox is starting.") }
+        status = "Preparing ArchiveBox…"
+        do {
+            let fresh = !Self.installed
+            guard !fresh || !password.isEmpty else { throw ArchiveBoxError.message("Create an administrator password.") }
+            if fresh { status = "Downloading ArchiveBox…" }
+            let image = try await Self.image()
+            try Task.checkCancellation()
+            status = "Starting Linux…"
+            secret = UUID().uuidString
+            let port = UInt16(UserDefaults.standard.integer(forKey: "localServerPort"))
+            let http = try Self.bind(port: port)
+            listener = http
+            http.newConnectionHandler = { [weak self] client in
+                Task { @MainActor in self?.accept(client) }
+            }
+            let originPort = try await listen(http)
+            UserDefaults.standard.set(Int(originPort), forKey: "localServerPort")
+            let ws = try Self.bind(webSocket: true)
+            sockets = ws
+            ws.newConnectionHandler = { [weak self] socket in
+                Task { @MainActor in await self?.serve(socket, image: image, fresh: fresh) }
+            }
+            let wsPort = try await listen(ws)
+            try Task.checkCancellation()
+            options = ["origin": Self.address, "password": password, "secret": secret,
+                       "endpoint": "ws://127.0.0.1:\(wsPort)/", "fresh": fresh,
+                       "imageSize": try image.resourceValues(forKeys: [.fileSizeKey]).fileSize!,
+                       "diskSize": Self.diskSize]
+            let config = WKWebViewConfiguration()
+            // The worker serves the visible native app from an offscreen page.
+            config.preferences.inactiveSchedulingPolicy = .none
+            config.websiteDataStore = .nonPersistent()
+            config.userContentController.add(self, name: "server")
+            let page = WKWebView(frame: .zero, configuration: config)
+            webView = page
+            page.navigationDelegate = self
+            guard let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Unkernel") else {
+                throw ArchiveBoxError.message("Missing Unkernel runtime.")
+            }
+            return try await withCheckedThrowingContinuation { continuation in
+                startup = continuation
+                page.loadFileURL(file, allowingReadAccessTo: file)
+            }
+        } catch {
+            stop()
+            throw error
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let arguments = options
+        options = [:]
+        webView.callAsyncJavaScript("start(options)", arguments: ["options": arguments], in: nil, in: .page) { [weak self] result in
+            if case .failure(let error) = result { self?.stop(error.localizedDescription) }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        stop(error.localizedDescription)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { stop("Linux stopped. Start ArchiveBox again.") }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.webView === webView, message.frameInfo.isMainFrame, let data = message.body as? [String: Any] else { return }
+        if let error = data["error"] as? String { stop(error) }
+        if let phase = data["status"] as? String { status = phase }
+        if let token = data["token"] as? String, data["ready"] as? Bool == true {
+            running = true
+            status = nil
+            startup?.resume(returning: token)
+            startup = nil
+        }
+    }
+
+    func stop(_ message: String = "ArchiveBox stopped.") {
+        let notify = running
+        running = false
+        status = nil
+        options = [:]
+        startup?.resume(throwing: ArchiveBoxError.message(message))
+        startup = nil
+        listener?.cancel(); listener = nil
+        sockets?.cancel(); sockets = nil
+        connections.values.forEach { $0.cancel() }
+        connections.removeAll()
+        pending.removeAll()
+        control = nil
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "server")
+        webView?.navigationDelegate = nil
+        webView = nil
+        if notify { onExit?(message) }
+    }
+
+    private static func bind(port: UInt16 = 0, webSocket: Bool = false) throws -> NWListener {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        if webSocket {
+            let ws = NWProtocolWebSocket.Options()
+            ws.autoReplyPing = true
+            parameters.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+        }
+        return try NWListener(using: parameters)
+    }
+
+    private func listen(_ listener: NWListener) async throws -> UInt16 {
+        try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(returning: listener.port!.rawValue)
+                case .failed(let error), .waiting(let error):
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: .main)
+        }
+    }
+
+    private func accept(_ client: NWConnection) {
+        guard let control, pending.count < 64 else { client.cancel(); return }
+        let id = UUID().uuidString
+        pending[id] = client
+        Task {
+            do {
+                try await control.sendText(id)
+                try await Task.sleep(for: .seconds(10))
+            } catch {}
+            pending.removeValue(forKey: id)?.cancel()
+        }
+    }
+
+    // WebKit cannot accept TCP. Authenticate each private socket before allowing
+    // any access to the disk, guest HTTP streams or the device's network.
+    private func serve(_ socket: NWConnection, image: URL, fresh: Bool) async {
+        connections[ObjectIdentifier(socket)] = socket
+        socket.start(queue: .global())
+        defer { connections.removeValue(forKey: ObjectIdentifier(socket)); socket.cancel() }
+        do {
+            let (hello, _) = try await socket.message()
+            let fields = try JSONDecoder().decode([String].self, from: hello)
+            guard fields.count >= 2, fields[0] == secret else { return }
+            switch fields[1] {
+            case "disk":
+                try await Self.diskIO(socket, image: image, disk: Self.disk, fresh: fresh, size: Self.diskSize)
+            case "ready":
+                control = socket
+                try await socket.sendText("ready")
+                _ = try await socket.message()
+            case "http":
+                guard fields.count == 3, let client = pending.removeValue(forKey: fields[2]) else { return }
+                client.start(queue: .global())
+                try await socket.forward(client, outbound: false)
+            case "dns":
+                guard fields.count == 3 else { return }
+                let addresses = await Self.resolve(fields[2])
+                try await socket.sendText(String(decoding: JSONEncoder().encode(addresses), as: UTF8.self))
+                _ = try await socket.message()
+            case "tcp":
+                guard fields.count == 4, let host = IPv4Address(fields[2]), Self.isPublic(host),
+                      let port = NWEndpoint.Port(fields[3]) else { return }
+                let client = NWConnection(host: .ipv4(host), port: port, using: .tcp)
+                try await client.connect()
+                try await socket.forward(client, outbound: true)
+            default: return
+            }
+        } catch {
+            if socket === control { stop("Lost connection to ArchiveBox.") }
+        }
+    }
+
+    @concurrent
+    private static func resolve(_ name: String) async -> [String] {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(name, nil, &hints, &list) == 0 else { return [] }
+        defer { freeaddrinfo(list) }
+        var ips: [String] = []
+        var item = list
+        while let entry = item?.pointee {
+            let address = entry.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            ips.append(withUnsafeBytes(of: address) { $0.map(String.init).joined(separator: ".") })
+            item = entry.ai_next
+        }
+        return ips
+    }
+
+    // Match the Windows guest policy. Check the actual destination, even
+    // when a hostname resolves to a private or loopback address.
+    private static func isPublic(_ ip: IPv4Address) -> Bool {
+        let b = ip.rawValue
+        return switch (b[0], b[1], b[2]) {
+        case (0, _, _), (10, _, _), (100, 64...127, _), (127, _, _), (169, 254, _),
+             (172, 16...31, _), (192, 0, 0), (192, 168, _), (198, 18...19, _), (224..., _, _): false
+        default: true
+        }
+    }
+
+    @concurrent
+    private static func diskIO(_ socket: NWConnection, image: URL, disk: URL, fresh: Bool, size: Int) async throws {
+        let partial = disk.appendingPathExtension("partial")
+        if fresh {
+            try Data().write(to: partial, options: .atomic)
+        }
+        let root = try FileHandle(forReadingFrom: image)
+        let data = try FileHandle(forUpdating: fresh ? partial : disk)
+        defer { try? root.close(); try? data.close() }
+        if fresh { try data.truncate(atOffset: UInt64(size)) }
+        guard try data.seekToEnd() == size else { throw URLError(.cannotOpenFile) }
+        while true {
+            let (bytes, binary) = try await socket.message()
+            if binary {
+                guard bytes.count >= 8 else { throw URLError(.badServerResponse) }
+                let offset = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }.littleEndian
+                guard offset <= size, bytes.count - 8 <= size - Int(offset) else { throw URLError(.cannotWriteToFile) }
+                try data.seek(toOffset: offset)
+                try data.write(contentsOf: bytes.dropFirst(8))
+            } else {
+                let command = String(decoding: bytes, as: UTF8.self)
+                if command == "flush" || command == "commit" {
+                    try data.synchronize()
+                    // Only publish a fully seeded ext4 disk after the template writes.
+                    if command == "commit" && fresh { try FileManager.default.moveItem(at: partial, to: disk) }
+                } else {
+                    let fields = command.split(separator: " ")
+                    guard fields.count == 3, let offset = UInt64(fields[1]), let count = Int(fields[2]),
+                          (1...4194304).contains(count) else { throw URLError(.cannotDecodeContentData) }
+                    let file = fields[0] == "image" ? root : data
+                    try file.seek(toOffset: offset)
+                    guard let result = try file.read(upToCount: count), result.count == count else { throw URLError(.cannotOpenFile) }
+                    try await socket.sendFrame(result)
+                    continue
+                }
+            }
+            try await socket.sendFrame(Data([1]))
+        }
+    }
+}
+
+private extension NWConnection {
+    func connect() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready:
+                    self?.stateUpdateHandler = nil
+                    continuation.resume()
+                case .failed(let error), .waiting(let error):
+                    self?.stateUpdateHandler = nil
+                    self?.cancel()
+                    continuation.resume(throwing: error)
+                default: break
+                }
+            }
+            start(queue: .global())
+        }
+    }
+
+    func message() async throws -> (Data, Bool) {
+        try await withCheckedThrowingContinuation { continuation in
+            receiveMessage { data, context, _, error in
+                let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+                guard let data, metadata?.opcode == .binary || metadata?.opcode == .text else {
+                    continuation.resume(throwing: error ?? NWError.posix(.ECONNRESET)); return
+                }
+                continuation.resume(returning: (data, metadata?.opcode == .binary))
+            }
+        }
+    }
+
+    func sendText(_ message: String) async throws {
+        try await sendFrame(Data(message.utf8), opcode: .text)
+    }
+
+    func sendFrame(_ data: Data, opcode: NWProtocolWebSocket.Opcode = .binary) async throws {
+        let metadata = NWProtocolWebSocket.Metadata(opcode: opcode)
+        let context = NWConnection.ContentContext(identifier: "ArchiveBox", metadata: [metadata])
+        try await deliver(data, context: context)
+    }
+
+    func deliver(_ data: Data?, context: NWConnection.ContentContext = .defaultMessage) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            })
+        }
+    }
+
+    func readChunk() async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: data) }
+            }
+        }
+    }
+
+    func forward(_ tcp: NWConnection, outbound: Bool) async throws {
+        defer { tcp.cancel() }
+        if outbound { try await sendText("connected") }
+        // Read the next TCP chunk only after the guest has consumed the
+        // previous one. Otherwise a fast download queues unbounded WebKit messages.
+        let (flow, update) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        update.yield()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await _ in flow {
+                    if let data = try await tcp.readChunk() {
+                        try await self.sendFrame(data)
+                    } else {
+                        try await self.sendText("end")
+                        return
+                    }
+                }
+            }
+            group.addTask {
+                while true {
+                    let (data, binary) = try await self.message()
+                    if binary {
+                        try await tcp.deliver(data)
+                        if outbound { try await self.sendText(String(data.count)) }
+                    } else {
+                        switch String(decoding: data, as: UTF8.self) {
+                        case "resume": update.yield()
+                        case "end":
+                            try await tcp.deliver(nil, context: .finalMessage)
+                            if !outbound { return }
+                        default: return
+                        }
+                    }
+                }
+            }
+            defer { update.finish(); tcp.cancel(); cancel(); group.cancelAll() }
+            try await group.next()
+        }
+    }
+}
+
+struct LocalServerSection: View {
+    @Bindable var model: SettingsModel
+    @State private var password = ""
+
+    var body: some View {
+        Section {
+            if model.showLocalServer, let status = model.localServer.status {
+                HStack { ProgressView(); Text(status) }
+            } else if model.showLocalServer && model.busy {
+                HStack { ProgressView(); Text("Connecting to ArchiveBox…") }
+            } else if model.showLocalServer && model.localServer.running && model.usingLocalServer && model.verifiedServer != nil {
+                Label("Running on this device", systemImage: "checkmark.circle")
+            } else if model.showLocalServer {
+                if !LocalServer.installed {
+                    LabeledContent("Administrator", value: "admin")
+                    SecureField("Administrator password", text: $password)
+                        .textContentType(.newPassword)
+                        .accessibilityIdentifier("localPassword")
+                }
+                Button(LocalServer.installed ? "Start Server" : "Download and Start", systemImage: "play.fill") {
+                    model.startLocalServer(password: password)
+                    password = ""
+                }
+                .disabled(model.busy || (!LocalServer.installed && (password.isEmpty || password.contains(where: { $0.isNewline }))))
+                .accessibilityIdentifier("startLocalServer")
+            } else {
+                Button("Run Server Locally", systemImage: "internaldrive") { model.showLocalServer = true }
+            }
+            if model.showLocalServer && !model.busy {
+                if let error = model.serverError { Text(error).foregroundStyle(.red) }
+                Button("Connect to remote server", systemImage: "network") {
+                    model.showLocalServer = false
+                    password = ""
+                }
+            }
+        } header: {
+            if model.showLocalServer { Text("Run Server Locally") }
+        } footer: {
+            if model.showLocalServer && !model.busy && model.localServer.status == nil && !LocalServer.installed {
+                Text("Download ArchiveBox (984 MB) to save pages on this device. Keep the app open while archiving.")
+            }
+        }
+    }
+}

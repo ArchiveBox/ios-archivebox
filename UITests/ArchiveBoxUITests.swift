@@ -17,9 +17,11 @@ final class LocalServerUITests: XCTestCase {
         XCTAssertTrue(password.waitForExistence(timeout: 5))
         password.tap()
         password.typeText(UUID().uuidString)
+        let start = ContinuousClock.now
         app.buttons["startLocalServer"].tap()
         XCTAssertTrue(app.progressIndicators["localServerProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 420), app.debugDescription)
+        print("ArchiveBox local setup through API verification took \(start.duration(to: .now))")
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if prompt.waitForExistence(timeout: 3), prompt.label.contains("Notifications") {
             prompt.buttons.firstMatch.tap()
@@ -31,6 +33,12 @@ final class LocalServerUITests: XCTestCase {
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Local server"; screenshot.lifetime = .keepAlways; add(screenshot)
+        // API verification alone cannot detect a restored Django instance
+        // advertising the wrong port to the authenticated web view.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["sidebar.add"].waitForExistence(timeout: 5))
+        app.buttons["sidebar.add"].tap()
+        XCTAssertTrue(app.webViews.textViews.firstMatch.waitForExistence(timeout: 60), app.debugDescription)
         app.terminate()
         app.launch()
         let connected = app.buttons.matching(NSPredicate(format: "identifier == 'sidebar.openActivity' AND label CONTAINS 'Connected'")).firstMatch

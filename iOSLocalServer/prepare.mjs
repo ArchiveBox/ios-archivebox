@@ -32,6 +32,8 @@ const accounts = execFileSync('sqlite3', [index, `
 if (accounts.trim() !== '1\nsystem|1\n0') throw Error('Unexpected accounts in the ArchiveBox index');
 await writeFile(index + '.gz', gzipSync(await readFile(index)));
 
+execFileSync(process.execPath, ['snapshot.mjs'], {stdio: 'inherit'});
+
 // A blob worker needs no HTTP origin or service worker. All executable
 // resources come from the app bundle, including the kernel's disk template.
 const {outputFiles: [worker]} = await require('esbuild').build({

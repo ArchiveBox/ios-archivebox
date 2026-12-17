@@ -1,4 +1,4 @@
-import {BaseDisk, bundledBoot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
+import {BaseDisk, decodeSnapshot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
 import server from './server.py';
 import setup from './setup.sh';
 import index from './node_modules/index.sqlite3.gz';
@@ -26,9 +26,33 @@ function channel(...args) {
     return ws;
 }
 
+// The signed bundle contains a matched pair of guest memory and ext4
+// blocks. Restore it only while creating a brand new, unpublished disk.
+async function collection() {
+    const ws = channel('collection');
+    const stream = new ReadableStream({start(controller) {
+        ws.onmessage = ({data}) => {
+            if (data === 'end') {
+                ws.onclose = null;
+                controller.close();
+                ws.close();
+            } else controller.enqueue(new Uint8Array(data));
+        };
+        ws.onclose = () => controller.error(Error('Could not read the ArchiveBox collection.'));
+    }});
+    const buffer = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const size = new DataView(buffer).getUint32(0, true);
+    const bytes = new Uint8Array(buffer, 4, size);
+    return {
+        identity: new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex(),
+        template: decodeKwsparse(bytes),
+        restore: decodeSnapshot(new Uint8Array(buffer, 4 + size)),
+    };
+}
+
 // One ordered queue keeps flushes behind all preceding writes. Only copy
 // the requested views, never the guest's entire WebAssembly memory.
-async function disks(module, {fresh, imageSize, diskSize}) {
+async function disks({fresh, imageSize, diskSize, identity}) {
     const ws = channel('disk');
     const pending = [];
     ws.onmessage = ({data}) => pending.shift().resolve(new Uint8Array(data));
@@ -54,10 +78,13 @@ async function disks(module, {fresh, imageSize, diskSize}) {
         for (const v of views) { bytes.set(v, start); start += v.length; }
         return request(bytes);
     }
+    let restore, snapshotState;
     if (fresh) {
-        // WebKit cannot reopen a Blob stream from this file-backed worker.
-        const gzip = new Response(bundledBoot(module).datadisk).body;
-        const template = decodeKwsparse(await new Response(gzip.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+        const saved = await collection();
+        const {template, identity} = saved;
+        if (template.size !== diskSize) throw Error('ArchiveBox disk size mismatch.');
+        restore = saved.restore;
+        snapshotState = () => ({name:'archivebox.img', identity, gen:0});
         await Promise.all(template.indices.map((block, i) => write(block * template.blockSize, [template.block(i)])));
         // Publish only once setup succeeds. Killing the app during first-run
         // migrations must leave the administrator setup available next time.
@@ -65,7 +92,7 @@ async function disks(module, {fresh, imageSize, diskSize}) {
     }
     const flushes = new FlushTracker();
     const data = {
-        size: diskSize, persistent: true, flags: F_FLUSH, write,
+        snapshotState, size: diskSize, persistent: true, flags: F_FLUSH, write,
         async read(offset, views) {
             const bytes = await request('data ' + offset + ' ' + views.reduce((n, v) => n + v.length, 0));
             let start = 0;
@@ -80,8 +107,8 @@ async function disks(module, {fresh, imageSize, diskSize}) {
         },
     };
     return {
-        disks: [data],
-        distro: new BaseDisk({size: imageSize, read: (offset, length) => request('image ' + offset + ' ' + length)}),
+        restore, disks: [data],
+        distro: new BaseDisk({size: imageSize, identity, read: (offset, length) => request('image ' + offset + ' ' + length)}),
     };
 }
 
@@ -159,20 +186,26 @@ async function boot(options) {
     status('Loading Linux…');
     const kernel = await loadKernelModule(options.kernel, {smp: false});
     status('Opening the data disk…');
+    const storage = await disks(options);
     vm = await createKernel({
-        kernel, cpus: 1, memoryMiB: 1536, net, ...await disks(kernel, options),
+        kernel, cpus: 1, memoryMiB: 1536, net, ...storage,
         mounts: {'/mnt/archivebox': {fs: {'server.py': new TextEncoder().encode(server), 'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
     });
     vm.exited.then(() => fail('Linux stopped.'));
     status('Opening the collection…');
-    const process = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin], {user:'user', pty:false});
-    const input = process.stdin.getWriter();
-    await input.write(encoded + '\n');
+    const process = storage.restore
+        ? await vm.attach(storage.restore.ttys[0], {replay:false})
+        : await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin], {user:'user', pty:false});
+    if (storage.restore) {
+        storage.restore = null;
+        const seed = crypto.getRandomValues(new Uint8Array(32)).toHex();
+        await process.write(seed + ' ' + encoded + ' ' + options.origin + '\n');
+    }
     let token = '';
     process.ended.then(() => fail('ArchiveBox exited.'));
     // First-run migrations run before Django can accept connections.
     const starting = Promise.withResolvers();
-    for (const pipe of [process.stdout, process.stderr]) {
+    for (const pipe of process.output ? [process.output] : [process.stdout, process.stderr]) {
         let partial = '';
         pipe.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({write(text) {
             const lines = (partial + text).split('\n');
@@ -201,8 +234,9 @@ async function boot(options) {
     await vm.sync();
     if (commit) await commit();
     setInterval(() => vm.sync().catch(fail), 5000);
-    await input.write('ready\n');
-    await input.close();
+    const runner = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin, 'runner'],
+        {user:'user', pty:false});
+    runner.ended.then(() => fail('ArchiveBox runner exited.'));
     const control = channel('ready');
     control.onmessage = ({data}) => {
         if (data === 'ready') postMessage({ready:true, token});

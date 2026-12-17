@@ -4,12 +4,102 @@ import os
 import sys
 from pathlib import Path
 
-encoded = sys.stdin.readline().rstrip("\n")
+
+def preload(progress=None):
+    from django.template.loader import get_template
+    from django.urls import resolve, reverse
+
+    # This app owns the pinned server. Check its live URL table instead
+    # of generating and transferring the entire OpenAPI document.
+    if progress:
+        print("ARCHIVEBOX_STARTUP Checking the API…", file=progress)
+    for route in ("/api/v1/cli/add", "/api/v1/auth/check_api_token", "/api/v1/auth/browser_session"):
+        resolve(route)
+
+    # Build the admin namespace and compile shared templates once. No
+    # request, user data or rendered HTML enters these Django caches.
+    if progress:
+        print("ARCHIVEBOX_STARTUP Loading templates…", file=progress)
+    reverse("admin:core_snapshot_changelist")
+    for name in ("admin/base.html", "admin/change_list.html", "admin/core/snapshot/change_list.html", "add.html"):
+        get_template(name)
+
+
+def personalize():
+    import base64
+    import hashlib
+    import random
+    import subprocess
+    from archivebox.config import paths
+    from archivebox.config.constants import CONSTANTS, CONSTANTS_CONFIG
+    from archivebox.config.django import CONFIG
+    from django.conf import settings
+    from archivebox.config.schema import ArchiveBoxConfig
+
+    # The guest RNG state is part of the snapshot. Mix new device entropy
+    # and force a Linux reseed before creating any per-installation secrets.
+    print("ARCHIVEBOX_TEMPLATE_READY")
+    seed, password, origin = sys.stdin.readline().strip().split()
+    subprocess.run(["sudo", "-n", "/venv/bin/python", "-c", """
+import fcntl, os, sys
+with open('/dev/urandom', 'wb', buffering=0) as rng:
+    if rng.write(sys.stdin.buffer.read(32)) != 32:
+        raise RuntimeError("Missing device entropy")
+    fcntl.ioctl(rng, 0x5207)  # RNDRESEEDCRNG
+# ArchiveBox consults the D-Bus file first. Both paths must resolve to
+# this device even when the base distribution shipped its own D-Bus ID.
+os.unlink('/var/lib/dbus/machine-id')
+os.symlink('/etc/machine-id', '/var/lib/dbus/machine-id')
+with open('/etc/machine-id', 'x') as identity:
+    identity.write(os.urandom(16).hex() + chr(10))
+"""], input=bytes.fromhex(seed), check=True)
+    random.seed(os.urandom(32))
+    paths.get_native_machine_guid.cache_clear()
+    paths._get_machine_guid.cache_clear()
+    paths.get_collection_id.cache_clear()
+    CONSTANTS.MACHINE_ID = paths.get_machine_id()
+    CONSTANTS.COLLECTION_ID = paths._get_collection_id(force_create=True)
+    CONSTANTS_CONFIG.update(MACHINE_ID=CONSTANTS.MACHINE_ID, COLLECTION_ID=CONSTANTS.COLLECTION_ID)
+    settings.SESSION_COOKIE_NAME = f"archivebox_sessionid_{CONSTANTS.COLLECTION_ID}"
+    settings.CSRF_COOKIE_NAME = f"archivebox_csrftoken_{CONSTANTS.COLLECTION_ID}"
+    # The build has no listener. Replace the host-only URL inferred from
+    # ALLOWED_HOSTS before browser_session constructs the admin URL.
+    os.environ["BASE_URL"] = CONFIG.BASE_URL = origin
+    os.environ["CSRF_TRUSTED_ORIGINS"] = CONFIG.CSRF_TRUSTED_ORIGINS = origin
+    settings.CSRF_TRUSTED_ORIGINS = [origin]
+    settings.SECRET_KEY = CONFIG.SECRET_KEY = ArchiveBoxConfig.model_fields["SECRET_KEY"].get_default(call_default_factory=True)
+    cipher = hashlib.sha256(f"archivebox.webhooks:{settings.SECRET_KEY}".encode()).digest()
+    settings.SIGNAL_WEBHOOKS["CIPHER_KEY"] = base64.b64encode(cipher).decode()
+    return password
+
+
+fresh = sys.argv[1] == "--prepare"
+encoded = ""
+if fresh:
+    import uvicorn
+    from archivebox.workers.http_server import WorkerApplication
+    from archivebox.config.django import setup_django
+    from django.db import connections
+
+    # Imports and migration planning are expensive under WebAssembly.
+    # Load the pinned CLI here, but run init on the device after reseeding.
+    from archivebox.cli.archivebox_init import init
+
+    setup_django()
+    preload()
+    connections.close_all()
+    # setup_django persists bootstrap defaults. Remove them only on the
+    # build machine so init() writes the new device's configuration.
+    Path("ArchiveBox.conf").unlink()
+    Path(".archivebox_id").unlink()
+    encoded = personalize()
+
 version = Path("/opt/archivebox/version").read_text().strip()
 stamp = Path(".archivebox_version")
 if encoded or not stamp.exists() or stamp.read_text().strip() != version:
     print("ARCHIVEBOX_STARTUP Preparing your collection…")
-    from archivebox.cli.archivebox_init import init
+    if not fresh:
+        from archivebox.cli.archivebox_init import init
 
     init()
     if encoded:
@@ -62,21 +152,8 @@ class LocalServer(WorkerApplication):
         setup_django(check_db=True)
         print("ARCHIVEBOX_STARTUP Loading ArchiveBox…", file=progress)
         app = WorkerApplication.load()
-        from django.template.loader import get_template
-        from django.urls import resolve, reverse
-
-        # This app owns the pinned server. Check its live URL table instead
-        # of generating and transferring the entire OpenAPI document.
-        print("ARCHIVEBOX_STARTUP Checking the API…", file=progress)
-        for route in ("/api/v1/cli/add", "/api/v1/auth/check_api_token", "/api/v1/auth/browser_session"):
-            resolve(route)
-
-        # Build the admin namespace and compile shared templates once. No
-        # request, user data or rendered HTML enters these Django caches.
-        print("ARCHIVEBOX_STARTUP Loading templates…", file=progress)
-        reverse("admin:core_snapshot_changelist")
-        for name in ("admin/base.html", "admin/change_list.html", "admin/core/snapshot/change_list.html", "add.html"):
-            get_template(name)
+        if not fresh:
+            preload(progress)
         progress.close()
         return app
 

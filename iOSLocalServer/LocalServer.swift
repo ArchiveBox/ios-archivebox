@@ -14,13 +14,15 @@ private final class ImageDownload: NSObject, URLSessionTaskDelegate {
 final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let directory = URL.applicationSupportDirectory.appending(path: "ArchiveBox", directoryHint: .isDirectory)
     static let disk = directory.appending(path: "archivebox.img")
+    nonisolated private static let digest = "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8"
+    nonisolated static let imageSize = 1_032_073_216
     static let diskSize = 8 * 1024 * 1024 * 1024
     static var installed: Bool { FileManager.default.fileExists(atPath: disk.path) }
     static var address: String { "http://127.0.0.1:\(UserDefaults.standard.integer(forKey: "localServerPort"))" }
     var status: String?
     var running = false
     private(set) var started = Date()
-    private(set) var download: URLSessionTask?
+    private(set) var downloads: [URLSessionTask] = []
     private(set) var progress = 0.0
     private var webView: WKWebView?
     private var listener: NWListener?
@@ -38,22 +40,51 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     @concurrent
     private static func image(_ delegate: ImageDownload) async throws -> URL {
         let version = "0.9.80rc5-7ce384f4769b"
-        let digest = "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8"
         let dir = await directory
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var image = dir.appending(path: version + ".erofs")
         if !FileManager.default.fileExists(atPath: image.path) {
             let source = URL(string: "https://vm.archivebox.io/runtime/artifacts/\(version)/archivebox.erofs")!
-            let (file, response) = try await URLSession.shared.download(from: source, delegate: delegate)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let handle = try FileHandle(forReadingFrom: file)
-            defer { try? handle.close() }
-            var hash = SHA256()
-            while let chunk = try handle.read(upToCount: 1024 * 1024) {
-                try Task.checkCancellation()
-                hash.update(data: chunk)
+            // A single transfer often leaves the CPU waiting on the origin.
+            // Download bounded ranges in parallel, then hash in disk order.
+            let staging = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: staging) }
+            let file = staging.appending(path: version)
+            let parts = 4
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for index in 0..<parts {
+                    group.addTask {
+                        let start = index * Self.imageSize / parts
+                        let end = (index + 1) * Self.imageSize / parts - 1
+                        var request = URLRequest(url: source)
+                        request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+                        let (part, response) = try await URLSession.shared.download(for: request, delegate: delegate)
+                        defer { try? FileManager.default.removeItem(at: part) }
+                        guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+                              http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(Self.imageSize)"
+                        else { throw URLError(.badServerResponse) }
+                        try FileManager.default.moveItem(at: part, to: staging.appending(path: String(index)))
+                    }
+                }
+                try await group.waitForAll()
             }
-            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == digest else {
+            var hash = SHA256()
+            try Data().write(to: file)
+            let output = try FileHandle(forWritingTo: file)
+            defer { try? output.close() }
+            for index in 0..<parts {
+                let part = staging.appending(path: String(index))
+                let handle = try FileHandle(forReadingFrom: part)
+                defer { try? handle.close() }
+                while let chunk = try handle.read(upToCount: 1024 * 1024) {
+                    try Task.checkCancellation()
+                    hash.update(data: chunk)
+                    try output.write(contentsOf: chunk)
+                }
+                try FileManager.default.removeItem(at: part)
+            }
+            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == Self.digest else {
                 throw ArchiveBoxError.message("Couldn’t verify the ArchiveBox download.")
             }
             try FileManager.default.moveItem(at: file, to: image)
@@ -76,10 +107,10 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             let image = try await Self.image(ImageDownload { [weak self] task in
                 Task { @MainActor in
                     guard let self, self.status != nil, self.webView == nil else { return }
-                    self.download = task
+                    self.downloads.append(task)
                 }
             })
-            download = nil
+            downloads = []
             try Task.checkCancellation()
             status = "Starting Linux…"
             secret = UUID().uuidString
@@ -101,7 +132,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             options = ["origin": Self.address, "password": password, "secret": secret,
                        "endpoint": "ws://127.0.0.1:\(wsPort)/", "fresh": fresh,
                        "imageSize": try image.resourceValues(forKeys: [.fileSizeKey]).fileSize!,
-                       "diskSize": Self.diskSize]
+                       "diskSize": Self.diskSize, "identity": Self.digest]
             let config = WKWebViewConfiguration()
             // The worker serves the visible native app from an offscreen page.
             config.preferences.inactiveSchedulingPolicy = .none
@@ -156,7 +187,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     func stop(_ message: String = "ArchiveBox stopped.") {
         let notify = running
         running = false
-        download = nil
+        downloads = []
         status = nil
         options = [:]
         startup?.resume(throwing: ArchiveBoxError.message(message))
@@ -225,6 +256,8 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             let fields = try JSONDecoder().decode([String].self, from: hello)
             guard fields.count >= 2, fields[0] == secret else { return }
             switch fields[1] {
+            case "collection" where fresh:
+                try await Self.sendCollection(socket)
             case "disk":
                 try await Self.diskIO(socket, image: image, disk: Self.disk, fresh: fresh, size: Self.diskSize)
             case "ready":
@@ -280,6 +313,20 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
              (172, 16...31, _), (192, 0, 0), (192, 168, _), (198, 18...19, _), (224..., _, _): false
         default: true
         }
+    }
+
+    // Keep the compressed guest out of the main thread and the HTML page.
+    @concurrent
+    private static func sendCollection(_ socket: NWConnection) async throws {
+        guard let url = Bundle.main.url(forResource: "collection", withExtension: "gz", subdirectory: "Unkernel")
+        else { throw URLError(.fileDoesNotExist) }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        while let chunk = try file.read(upToCount: 1024 * 1024) {
+            try await socket.sendFrame(chunk)
+        }
+        try await socket.sendText("end")
+        _ = try await socket.message()
     }
 
     @concurrent
@@ -470,13 +517,11 @@ struct LocalServerProgress: View {
     let local: LocalServer
 
     var body: some View {
-        if let task = local.download {
-            // Async downloads hand the temporary file to URLSession, so
-            // observe the transfer itself, including chunked responses.
+        if !local.downloads.isEmpty {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                let total = task.countOfBytesExpectedToReceive
-                let fraction = min(1, Double(task.countOfBytesReceived) / Double(total > 0 ? total : 1_032_073_216))
-                progress(task.state == .completed ? "Verifying download…" : "Downloading ArchiveBox…",
+                let received = local.downloads.reduce(Int64(0)) { $0 + $1.countOfBytesReceived }
+                let fraction = min(1, Double(received) / Double(LocalServer.imageSize))
+                progress(fraction == 1 ? "Verifying download…" : "Downloading ArchiveBox…",
                          value: fraction, download: true)
             }
         } else {

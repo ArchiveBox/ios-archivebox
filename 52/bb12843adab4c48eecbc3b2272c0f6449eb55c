@@ -1,0 +1,91 @@
+.github/workflows/release.yml
+  s_8e9723319aa27b::t_dea4159c5c9002 68
+.gitignore
+  s_7737c174544ab9::t_f741970afcd2f1 24-26
+App/Assets.xcassets/Android.imageset/Contents.json
+  s_3edee46b0f31d6::t_38cf22e343aaa8 1
+App/Assets.xcassets/Android.imageset/android.svg
+  s_3edee46b0f31d6::t_fb8942613ad36a 1
+App/Assets.xcassets/Docker.imageset/Contents.json
+  s_3edee46b0f31d6::t_044e8c5d42fbef 1
+App/Assets.xcassets/Docker.imageset/docker.svg
+  s_3edee46b0f31d6::t_bc91f3eef06f58 1
+App/Assets.xcassets/Linux.imageset/Contents.json
+  s_3edee46b0f31d6::t_bf61f8d6688a6d 1
+App/Assets.xcassets/Linux.imageset/linux.svg
+  s_3edee46b0f31d6::t_3005b3826d364e 1
+App/Assets.xcassets/Windows.imageset/Contents.json
+  s_3edee46b0f31d6::t_727f25cda83e26 1
+App/Assets.xcassets/Windows.imageset/windows.svg
+  s_3edee46b0f31d6::t_344a0b3a09ab67 1
+App/MainView.swift
+  s_3edee46b0f31d6::t_79bed12f49d610 87-91,96,99-100
+App/SettingsView.swift
+  s_8e9723319aa27b::t_af692dc009f2bc 68-70,90-91,319-341,376-378,406,414-429,635-636,670-695,747,768-775,780
+App/SetupGuide.swift
+  s_8e9723319aa27b::t_f32f78a86aeffb 11,14,26-28,39-55,57-61,93,101-170,187,194,319-340,342-349
+ArchiveBox.xcodeproj/project.pbxproj
+  s_7737c174544ab9::t_1cb04e39e2a18a 26,69,202,223,364-371,389,391,904,1109
+README.md
+  s_8e9723319aa27b::t_36f8c4d0cea5d1 34-35
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_8e9723319aa27b::t_8d8d77ee37efb8 74
+UITests/ArchiveBoxUITests.swift
+  s_8e9723319aa27b::t_8639c26ff0b07c 5-36,47-70,74-76,80,98,100,102
+iOSLocalServer/LocalServer.swift
+  s_8e9723319aa27b::t_7657132e7279c0 1-448
+iOSLocalServer/kernel.js
+  s_8e9723319aa27b::t_9d19fa0b96a9eb 1-204
+iOSLocalServer/package-lock.json
+  s_cbdca2b452bda0::t_24f1e56976d887 1-482
+iOSLocalServer/package.json
+  s_8e9723319aa27b::t_6165d38004a64b 1-8
+iOSLocalServer/prepare.mjs
+  s_8e9723319aa27b::t_a2504e718e7dd5 1-52
+iOSLocalServer/setup.sh
+  s_8e9723319aa27b::t_a951781a1a63e2 1-42
+project.yml
+  s_7737c174544ab9::t_a62890d80a6d9d 38-41
+scripts/prepare-safari.mjs
+  s_8e9723319aa27b::t_508822e77029f1 33-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52bb12843adab4c48eecbc3b2272c0f6449eb55c",
+  "prompts": {},
+  "sessions": {
+    "s_3edee46b0f31d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28380-f9c0-78b0-892c-7fe6b1158a07",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_7737c174544ab9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282bf-a774-7e61-af5c-4ff12f908162",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_cbdca2b452bda0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833e-00e5-77a2-9dfc-27f323d09db5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

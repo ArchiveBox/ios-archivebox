@@ -148,35 +148,88 @@ final class ArchiveBoxUITests: XCTestCase {
         attach("Cold launch archived page", app: app)
     }
 
-    func testShareTagsUsingSavedConnection() throws {
-        continueAfterFailure = false
-        XCUIApplication().launch()
+    // Safari's compact toolbar puts the native Share action under More.
+    // Use the Apps list to avoid matching a website's own share button.
+    private func shareFromSafari(_ url: URL) -> XCUIApplication {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.terminate()
-        safari.launch()
-        let address = safari.textFields["Address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10), safari.debugDescription)
-        address.tap()
-        address.typeText("https://example.com/?archivebox-share-tags=\(UUID().uuidString)\n")
-        let share = safari.buttons["Share"]
-        if !share.exists { safari.buttons["Page Menu"].tap() }
-        XCTAssertTrue(share.waitForExistence(timeout: 15), safari.debugDescription)
-        share.tap()
+        safari.open(url)
+        let share = safari.toolbars.buttons["Share"].firstMatch
+        if !share.exists { safari.buttons["MoreMenuButton"].tap() }
+        let nativeShare = share.exists ? share : safari.buttons["ShareButton"]
+        XCTAssertTrue(nativeShare.waitForExistence(timeout: 10), safari.debugDescription)
+        nativeShare.tap()
         let more = safari.cells["More"]
         XCTAssertTrue(more.waitForExistence(timeout: 5), safari.debugDescription)
         more.tap()
+        XCTAssertTrue(safari.navigationBars["Apps"].waitForExistence(timeout: 5), safari.debugDescription)
         let archiveBox = safari.tables.staticTexts["ArchiveBox"]
         XCTAssertTrue(archiveBox.waitForExistence(timeout: 5), safari.debugDescription)
         archiveBox.tap()
+        return safari
+    }
+
+    func testShareCaptureOptionsUsingSavedConnection() throws {
+        continueAfterFailure = false
+        XCUIApplication().launch()
+        let safari = shareFromSafari(try XCTUnwrap(URL(string: "https://archivebox.io/")))
+        XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30), safari.debugDescription)
+        let crawl = safari.buttons["shareCrawl"]
+        let persona = safari.buttons["sharePersona"]
+        let agent = safari.buttons["shareAgent"]
+        XCTAssertTrue(crawl.isHittable && persona.isHittable && agent.isHittable, safari.debugDescription)
+        attach("Share options", app: safari)
+        crawl.tap()
+        for depth in 0...4 {
+            XCTAssertTrue(safari.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Depth \(depth):")).firstMatch.exists, safari.debugDescription)
+        }
+        attach("Crawl depths", app: safari)
+        safari.buttons["Crawl entire domain"].tap()
+        XCTAssertTrue(safari.webViews.firstMatch.waitForExistence(timeout: 15), safari.debugDescription)
+        XCTAssertTrue(safari.webViews.textViews.firstMatch.waitForExistence(timeout: 15), safari.debugDescription)
+        attach("Crawl entire domain", app: safari)
+        safari.navigationBars["Add URLs"].buttons["Done"].tap()
+        safari.buttons["Add suggested tag archivebox"].tap()
+        XCTAssertTrue(safari.staticTexts["Tags saved"].waitForExistence(timeout: 15), safari.debugDescription)
+        let name = persona.label.contains("AppleAcceptance") ? "Default" : "AppleAcceptance"
+        persona.tap()
+        attach("Share personas", app: safari)
+        safari.buttons[name].tap()
+        XCTAssertTrue(persona.wait(for: \.label, toEqual: "Persona: \(name)", timeout: 15), safari.debugDescription)
+        XCTAssertTrue(crawl.wait(for: \.isEnabled, toEqual: true, timeout: 15), safari.debugDescription)
+        crawl.tap()
+        safari.buttons["Depth 2: links two hops out"].tap()
+        XCTAssertTrue(crawl.wait(for: \.label, toEqual: "Crawl: 2", timeout: 15), safari.debugDescription)
+        XCTAssertTrue(agent.wait(for: \.isEnabled, toEqual: true, timeout: 15), safari.debugDescription)
+        XCTAssertTrue(safari.buttons["Remove tag archivebox"].exists)
+        agent.tap()
+        let prompt = safari.textFields["shareAgentPrompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), safari.debugDescription)
+        prompt.tap()
+        prompt.typeText("Reply only with the page title.")
+        attach("Share AI prompt", app: safari)
+        safari.buttons["Send"].tap()
+        XCTAssertTrue(agent.wait(for: \.label, toEqual: "AI task submitted — open session", timeout: 120), safari.debugDescription)
+        XCTAssertFalse(prompt.exists)
+        attach("Share AI task submitted", app: safari)
+        agent.tap()
+        XCTAssertTrue(safari.webViews.firstMatch.waitForExistence(timeout: 15), safari.debugDescription)
+        safari.navigationBars["AI Agent"].buttons["Done"].tap()
+        safari.buttons["Done"].tap()
+    }
+
+    func testShareTagsUsingSavedConnection() throws {
+        continueAfterFailure = false
+        XCUIApplication().launch()
+        let safari = shareFromSafari(try XCTUnwrap(URL(string: "https://archivebox.io/?archivebox-share-tags=\(UUID().uuidString)")))
         let tags = safari.textFields["shareTagInput"]
         XCTAssertTrue(tags.waitForExistence(timeout: 15), safari.debugDescription)
         XCTAssertFalse(safari.buttons["submitShare"].exists)
         XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30), safari.debugDescription)
-        XCTAssertTrue(safari.buttons["Add suggested tag example"].isHittable)
+        XCTAssertTrue(safari.buttons["Add suggested tag archivebox"].isHittable)
         XCTAssertTrue(safari.buttons["Add suggested tag ⭐️"].isHittable)
         XCTAssertFalse(safari.staticTexts["Save to"].exists)
         XCTAssertFalse(safari.staticTexts["Your server accepted the link for archiving."].exists)
-        XCTAssertTrue(safari.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Persona: ")).firstMatch.exists)
+        XCTAssertTrue(safari.buttons["sharePersona"].label.hasPrefix("Persona: "))
         attach("Compact share sheet", app: safari)
         safari.buttons["Add suggested tag ⭐️"].tap()
         XCTAssertTrue(safari.buttons["Remove tag ⭐️"].exists)
@@ -190,7 +243,7 @@ final class ArchiveBoxUITests: XCTestCase {
         safari.buttons["Remove tag second-share-tag"].tap()
         let recent = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Add suggested tag "))
         XCTAssertEqual(Array(recent.allElementsBoundByIndex.prefix(3)).map(\.label),
-                       ["Add suggested tag second-share-tag", "Add suggested tag share-sheet-test", "Add suggested tag example"])
+                       ["Add suggested tag second-share-tag", "Add suggested tag share-sheet-test", "Add suggested tag archivebox"])
         tags.tap()
         tags.typeText("share-sheet")
         let suggestion = safari.buttons["Add suggested tag share-sheet-test"]
@@ -526,7 +579,7 @@ final class ArchiveBoxUITests: XCTestCase {
         archiveBox.tap()
         let tags = safari.textFields["shareTagInput"]
         XCTAssertTrue(tags.waitForExistence(timeout: 10), safari.debugDescription)
-        XCTAssertTrue(safari.staticTexts["AppleAcceptance"].exists, safari.debugDescription)
+        XCTAssertEqual(safari.buttons["sharePersona"].label, "Persona: AppleAcceptance", safari.debugDescription)
         attach("Share preview", app: safari)
         // Choosing ArchiveBox starts submission, without a second Save action.
         XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30), safari.debugDescription)

@@ -1,5 +1,6 @@
 import ArchiveBoxCore
 import SwiftUI
+import WebKit
 
 struct ShareView: View {
     @Bindable var model: ShareModel
@@ -53,17 +54,17 @@ struct ShareView: View {
                                     }
                                     Label("Server: \(model.configuration?.server.absoluteString ?? "ArchiveBox")", systemImage: "server.rack")
                                         .textSelection(.enabled)
-                                    Label("Persona: \(model.configuration?.persona ?? "Server default")", systemImage: "person.crop.circle")
                                 }
                                 .font(.callout)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                ShareOptions(model: model)
                                 if let error = model.removalError {
                                     Label("Removal wasn’t confirmed", systemImage: "exclamationmark.triangle")
                                         .foregroundStyle(.orange)
                                     Text(error).font(.caption)
                                     Button("Retry removal", role: .destructive) { confirmingRemoval = true }
                                 }
-                                Spacer(minLength: 32)
+                                Spacer(minLength: 0)
                                     .frame(maxWidth: .infinity)
                                     .overlay {
                                         GeometryReader { space in
@@ -143,7 +144,7 @@ struct ShareView: View {
                                 } label: {
                                     Label("Add Tags", systemImage: "tag")
                                 }
-                                .disabled(model.isRemoving)
+                                .disabled(model.isRemoving || model.isUpdating || model.isSendingTask)
                             }
                             .padding()
                             // Fill short sheets so tagging stays near the thumb; longer
@@ -168,12 +169,12 @@ struct ShareView: View {
                             Label("Remove", systemImage: "trash")
                         }
                         .accessibilityLabel("Remove from server")
-                        .disabled(model.isRemoving)
+                        .disabled(model.isRemoving || model.isUpdating || model.isSendingTask)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { Task { if await model.finish() { finish() } } }
                             .keyboardShortcut(.defaultAction)
-                            .disabled(model.state == .sending || model.isSavingTags || model.isRemoving)
+                            .disabled(model.busy)
                     }
                 default: ToolbarItem(placement: .confirmationAction) { EmptyView() }
                 }
@@ -186,9 +187,179 @@ struct ShareView: View {
             } message: {
                 Text("Stops this crawl and removes the links submitted by this share. Previous captures of the same URLs are kept.")
             }
-            .interactiveDismissDisabled(model.state == .sending || model.isSavingTags || model.isRemoving || !model.tagDraft.isEmpty || model.tagError != nil)
+            .interactiveDismissDisabled(model.busy || !model.agentPrompt.isEmpty || !model.tagDraft.isEmpty || model.tagError != nil)
         }
         .tint(Color("AccentColor"))
+    }
+}
+
+private struct ShareOptions: View {
+    @Bindable var model: ShareModel
+    @State private var showPrompt = false
+    @State private var selectedURL: URL?
+    @State private var pageURL: URL?
+    @FocusState private var editingPrompt: Bool
+
+    private let depths = [
+        "Depth 0: just this page", "Depth 1: linked pages within", "Depth 2: links two hops out",
+        "Depth 3: links three hops out", "Depth 4: maximum allowed",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Crawl", selection: Binding(get: { model.depth }, set: { value in
+                        Task { await model.update(depth: value, persona: model.persona) }
+                    })) {
+                        ForEach(depths.indices, id: \.self) { depth in Text(depths[depth]).tag(depth) }
+                    }
+                    Divider()
+                    // Safari can supply both a canonical URL and the shared link.
+                    // Offer each origin only once, even when their paths differ.
+                    let sites = SharedLinks.unique(model.urls.compactMap {
+                        URL(string: "/", relativeTo: $0)?.absoluteURL
+                    })
+                    if sites.count == 1, let url = sites.first {
+                        Button("Crawl entire domain", systemImage: "globe") { openDomain(url) }
+                    } else {
+                        Menu("Crawl entire domain", systemImage: "globe") {
+                            ForEach(sites, id: \.self) { url in
+                                Button(url.absoluteString) { openDomain(url) }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Crawl: \(model.depth)")
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                }
+                .accessibilityIdentifier("shareCrawl")
+                .fixedSize()
+                Menu {
+                    Picker("Persona", selection: Binding(get: { model.persona }, set: { name in
+                        Task { await model.update(depth: model.depth, persona: name) }
+                    })) {
+                        ForEach(model.personas, id: \.self) { name in Text(name).tag(name) }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "person.crop.circle")
+                        Text(model.persona).lineLimit(1).truncationMode(.tail)
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .accessibilityLabel("Persona: \(model.persona)")
+                .accessibilityIdentifier("sharePersona")
+                .disabled(model.personas.isEmpty)
+                Button {
+                    if let session = model.agentSession { pageURL = session }
+                    else { showPrompt.toggle(); editingPrompt = showPrompt }
+                } label: {
+                    if model.isSendingTask {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: model.agentSession == nil ? "sparkles" : "checkmark")
+                    }
+                }
+                .accessibilityLabel(model.agentSession == nil ? "Ask AI about this capture" : "AI task submitted — open session")
+                .accessibilityIdentifier("shareAgent")
+                .fixedSize()
+            }
+            .buttonStyle(.glass)
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .disabled(model.busy)
+            if model.isUpdating { ProgressView("Updating capture…") }
+            if let error = model.optionsError { Text(error).foregroundStyle(.red) }
+            if let error = model.personaError { Text("Unable to load personas: \(error)").foregroundStyle(.red) }
+            if showPrompt {
+                Text("What should AI do with this capture?").fontWeight(.medium)
+                if model.urls.count > 1 {
+                    Picker("URL", selection: $selectedURL) {
+                        ForEach(model.urls, id: \.self) { url in Text(url.absoluteString).tag(Optional(url)) }
+                    }
+                    .disabled(model.busy)
+                    .onAppear { selectedURL = selectedURL ?? model.urls.first }
+                }
+                HStack {
+                    TextField("Archive this whole site...", text: $model.agentPrompt)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($editingPrompt)
+                        .submitLabel(.send)
+                        .onSubmit(sendTask)
+                        .accessibilityIdentifier("shareAgentPrompt")
+                    Button("Send", action: sendTask)
+                        .buttonStyle(.glassProminent)
+                        .disabled(model.agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .disabled(model.busy)
+                if let error = model.agentError { Text(error).foregroundStyle(.red) }
+            }
+        }
+        .font(.callout)
+        .sheet(isPresented: Binding(get: { pageURL != nil }, set: { if !$0 { pageURL = nil } })) {
+            if let pageURL, let configuration = model.configuration {
+                SharePage(url: pageURL, configuration: configuration)
+            }
+        }
+    }
+
+    private func openDomain(_ url: URL) {
+        guard let server = model.configuration?.server else { return }
+        pageURL = ServerAddress.domainCrawlURL(server: server, page: url, persona: model.persona)
+    }
+
+    private func sendTask() {
+        guard let url = selectedURL ?? model.urls.first,
+              !model.agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Task {
+            await model.sendTask(for: url)
+            if model.agentSession != nil { showPrompt = false }
+        }
+    }
+}
+
+// A share extension has no browser tabs. Keep the server form and the
+// submitted session available here using the app's in-memory authentication.
+private struct SharePage: View {
+    let url: URL
+    let configuration: ServerConfiguration
+    @Environment(\.dismiss) private var dismiss
+    @State private var page: WebPage?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let errorMessage { Text(errorMessage) }
+                else if let page { WebView(page) }
+                else { ProgressView() }
+            }
+            .navigationTitle(url.path == "/add" ? "Add URLs" : "AI Agent")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 460)
+        #endif
+        .task {
+            do {
+                let auth = BrowserAuthentication()
+                try await auth.authenticate(server: configuration.server, token: configuration.token)
+                var settings = WebPage.Configuration()
+                settings.websiteDataStore = auth.dataStore
+                let browser = WebPage(configuration: settings)
+                page = browser
+                for try await _ in browser.load(auth.authenticatedPageURL(url)) {}
+            } catch { errorMessage = error.localizedDescription }
+        }
     }
 }
 

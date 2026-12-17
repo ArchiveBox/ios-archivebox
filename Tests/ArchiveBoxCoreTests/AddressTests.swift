@@ -138,3 +138,20 @@ import Testing
         #expect(!BrowserNavigation.isSnapshotDetail(URL(string: "https://archive.example\(path)")!))
     }
 }
+
+@Test func domainCrawlPrefillsOnlyTheSiteRootAndSitemap() throws {
+    let page = try #require(URL(string: "http://user:password@news.ycombinator.com:8080/item?id=123#comments"))
+    let server = try #require(URL(string: "https://api.archivebox.io"))
+    let url = try #require(ServerAddress.domainCrawlURL(server: server, page: page, persona: "Research + Work"))
+    #expect(url.path == "/add")
+    #expect(url.host == server.host)
+    let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+    #expect(Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") }) == [
+        "url": "http://news.ycombinator.com:8080/\nhttps://news.ycombinator.com:8080/sitemap.xml",
+        "persona": "Research + Work", "permissions": "private", "depth": "4", "max_urls": "1000",
+        "crawl_timeout": "3600", "crawl_max_concurrent_snapshots": "2", "url_filters_same_domain_only": "1",
+        "url_filters_subpaths_only": "0", "url_filters_only_new": "1",
+        "url_filters_allowlist": #"^https?://(news\.ycombinator\.com)([:/]|$)"#,
+    ])
+    #expect(!url.absoluteString.contains("+"))
+}

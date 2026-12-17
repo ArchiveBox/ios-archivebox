@@ -128,7 +128,9 @@ public final class ArchiveBoxClient: Sendable {
         return try JSONDecoder().decode(ArchiveSnapshot.self, from: data)
     }
 
-    public func submit(urls: [URL], configuration: ServerConfiguration) async throws -> SubmissionReceipt {
+    public func submit(urls: [URL], configuration: ServerConfiguration, depth: Int = 0,
+                       tags: [String] = [], onlyNew: Bool? = nil) async throws -> SubmissionReceipt {
+        guard (0...4).contains(depth) else { throw ArchiveBoxError.message("Choose a crawl depth between 0 and 4.") }
         guard !urls.isEmpty, urls.allSatisfy({ SharedLinks.isWebURL($0) }) else {
             throw ArchiveBoxError.message("Share an http:// or https:// link to ArchiveBox.")
         }
@@ -138,7 +140,9 @@ public final class ArchiveBoxClient: Sendable {
                 throw ArchiveBoxError.message("The saved persona is no longer available. Choose a persona in the ArchiveBox app and save your settings again.")
             }
         }
-        let body = try JSONEncoder().encode(AddRequest(urls: urls.map(\.absoluteString), persona: configuration.persona ?? "Default"))
+        let submission = AddRequest(urls: urls.map(\.absoluteString), persona: configuration.persona ?? "Default",
+                                    depth: depth, tag: ArchiveTags.normalize(tags).joined(separator: ","), only_new: onlyNew)
+        let body = try JSONEncoder().encode(submission)
         let data = try await request(configuration.server, path: "api/v1/cli/add", body: body, token: configuration.token)
         let response = try JSONDecoder().decode(AddResponse.self, from: data)
         guard response.success, response.errors?.isEmpty != false, let result = response.result,
@@ -146,6 +150,38 @@ public final class ArchiveBoxClient: Sendable {
             throw ArchiveBoxError.message("The server did not confirm the submission. Check your ArchiveBox server before trying again.")
         }
         return SubmissionReceipt(server_id: configuration.id, crawl_id: result.crawl_id, queued_urls: result.queued_urls)
+    }
+
+    public func submitAgentTask(_ task: String, url: URL, for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws -> URL {
+        guard receipt.server_id == configuration.id, !receipt.crawl_id.isEmpty, receipt.queued_urls.contains(url.absoluteString) else {
+            throw ArchiveBoxError.message("The server did not confirm this capture.")
+        }
+        let prompt = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...8000).contains(prompt.unicodeScalars.count) else {
+            throw ArchiveBoxError.message("Enter a task of 1–8000 characters.")
+        }
+        // /cli/add queues work. Like the popup, resolve the actual snapshot via
+        // the idempotent metadata POST, even when ONLY_NEW reuses an older copy.
+        // Leave tags to the crawl so this lookup cannot overwrite later edits.
+        let metadata = try JSONEncoder().encode(["url": url.absoluteString, "crawl_id": receipt.crawl_id])
+        let capture = try await request(configuration.server, path: "api/v1/core/snapshots", body: metadata, token: configuration.token)
+        let snapshot = try JSONDecoder().decode(ArchiveSnapshot.self, from: capture)
+        guard ArchiveRoute.isSnapshotID(snapshot.id), snapshot.url == url else {
+            throw ArchiveBoxError.message("The server did not confirm this capture.")
+        }
+        let body = try JSONEncoder().encode(["snapshot_id": snapshot.id, "task": prompt])
+        let data = try await request(configuration.server, path: "api/v1/agent/tasks/", body: body, token: configuration.token)
+        let result = try JSONDecoder().decode(AgentTaskReceipt.self, from: data)
+        guard result.snapshot_id.replacingOccurrences(of: "-", with: "") == snapshot.id.replacingOccurrences(of: "-", with: ""),
+              result.session_id.wholeMatch(of: /ses_[A-Za-z0-9]+/) != nil,
+              SharedLinks.isWebURL(result.session_url), result.session_url.path == "/admin/agent",
+              result.session_url.query() == "session=\(result.session_id)" else {
+            throw ArchiveBoxError.message("Invalid AI task response from server.")
+        }
+        // Use the authenticated admin origin, including on split API/admin servers.
+        return configuration.server.appending(path: "admin/agent/").appending(queryItems: [
+            URLQueryItem(name: "session", value: result.session_id),
+        ])
     }
 
     public func updateTags(_ tags: [String], for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws {
@@ -226,6 +262,10 @@ public final class ArchiveBoxClient: Sendable {
                           userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])
         }
         guard let http = response as? HTTPURLResponse else { throw ArchiveBoxError.message("The server returned an invalid response.") }
+        if path == "api/v1/agent/tasks/", (400...599).contains(http.statusCode),
+           let message = try? JSONDecoder().decode([String: String].self, from: data)["error"] {
+            throw ArchiveBoxError.message(message)
+        }
         switch http.statusCode {
         case 200..<300: return data
         case 300..<400: throw ArchiveBoxError.message("The server redirected this request. Test and save its API address in Settings.")
@@ -336,7 +376,18 @@ private struct PersonaPage: Decodable {
     let items: [ServerPersona]
     let total_items: Int
 }
-private struct AddRequest: Encodable { let urls: [String]; let persona: String; let depth = 0 }
+private struct AgentTaskReceipt: Decodable {
+    let snapshot_id: String
+    let session_id: String
+    let session_url: URL
+}
+private struct AddRequest: Encodable {
+    let urls: [String]
+    let persona: String
+    let depth: Int
+    let tag: String
+    let only_new: Bool?
+}
 private struct AddResponse: Decodable {
     let success: Bool
     let errors: [String]?

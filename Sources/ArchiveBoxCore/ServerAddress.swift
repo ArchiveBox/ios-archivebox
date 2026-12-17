@@ -55,3 +55,23 @@ public enum ArchiveBoxError: LocalizedError, Sendable {
         switch self { case .message(let message): message }
     }
 }
+
+extension ServerAddress {
+    /// Match archiveBoxDomainCrawlUrl in the browser popup. The user reviews
+    /// the server's Add URLs form before starting this much larger crawl.
+    public static func domainCrawlURL(server: URL, page: URL, persona: String) -> URL? {
+        guard let host = page.host(), let scheme = page.scheme, ["http", "https"].contains(scheme) else { return nil }
+        // Only propagate the origin, never an article's path, credentials or query.
+        let authority = host + (page.port.map { ":\($0)" } ?? "")
+        let seeds = "\(scheme)://\(authority)/\nhttps://\(authority)/sitemap.xml"
+        let filters = [
+            "url": seeds, "persona": persona, "permissions": "private", "depth": "4",
+            "max_urls": "1000", "crawl_timeout": "3600", "crawl_max_concurrent_snapshots": "2",
+            "url_filters_same_domain_only": "1", "url_filters_subpaths_only": "0", "url_filters_only_new": "1",
+            "url_filters_allowlist": "^https?://(\(NSRegularExpression.escapedPattern(for: host)))([:/]|$)",
+        ]
+        let url = server.appending(path: "add/").appending(queryItems: filters.map { URLQueryItem(name: $0.key, value: $0.value) })
+        // Django parses a literal + as a space in form query strings.
+        return URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B"))
+    }
+}

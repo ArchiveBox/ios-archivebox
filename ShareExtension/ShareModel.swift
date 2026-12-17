@@ -10,6 +10,17 @@ final class ShareModel {
     var state: State = .loading
     var urls: [URL] = []
     var configuration: ServerConfiguration?
+    var depth = 0
+    var persona: String { configuration?.persona ?? "Default" }
+    var personas: [String] = []
+    var personaError: String?
+    var optionsError: String?
+    var isUpdating = false
+    var agentPrompt = ""
+    var agentError: String?
+    var agentSession: URL?
+    var isSendingTask = false
+    var busy: Bool { isRemoving || isUpdating || isSendingTask || isSavingTags || state == .sending }
     var tags: [String] = []
     var tagDraft = ""
     var tagError: String?
@@ -19,6 +30,8 @@ final class ShareModel {
     var removalError: String?
     private var savedTags: [String] = []
     private var receipt: SubmissionReceipt?
+    private var submittedAt = ContinuousClock.now
+    private var previousReceipts: [SubmissionReceipt] = []
     @ObservationIgnored private var tagOperation: Task<Void, Never>?
 
     func load(items: [NSExtensionItem]) async {
@@ -49,6 +62,13 @@ final class ShareModel {
             recentTags = try AppEnvironment.store.recentTags(serverID: configuration.id)
             state = .ready
             await submit()
+            guard case .sent = state else { return }
+            do {
+                let available = try await ArchiveBoxClient().personas(server: configuration.server, token: configuration.token)
+                personas = ["Default"] + available.map(\.name).filter { $0 != "Default" }
+            } catch {
+                personaError = error.localizedDescription
+            }
         } catch {
             if !Task.isCancelled { state = .failed(error.localizedDescription) }
         }
@@ -75,6 +95,7 @@ final class ShareModel {
         state = .sending
         do {
             receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: configuration)
+            submittedAt = .now
             state = .sent(urls.count)
             if isRemoving { await removeSubmission(); return }
             saveTags()
@@ -99,6 +120,61 @@ final class ShareModel {
             // Deliberately no automatic retry: a timed-out POST might already have been accepted.
             isRemoving = false
             state = .failed("\(error.localizedDescription)\n\nSubmission could not be confirmed. Check your server before sharing again.")
+        }
+    }
+
+    func update(depth: Int, persona: String) async {
+        guard let configuration, let receipt, !busy, depth != self.depth || persona != self.persona else { return }
+        isUpdating = true
+        defer { isUpdating = false }
+        optionsError = nil
+        let selected = ServerConfiguration(id: configuration.id, name: configuration.name, server: configuration.server,
+                                           token: configuration.token, persona: persona == "Default" ? nil : persona)
+        do {
+            // A queued crawl cannot change persona or depth. Force a new capture
+            // so ONLY_NEW cannot silently reuse the original settings. Keep the
+            // previous receipt until the replacement has been accepted.
+            let client = ArchiveBoxClient()
+            let next = try await client.submit(urls: urls, configuration: selected, depth: depth, tags: tags, onlyNew: false)
+            let fresh = submittedAt.duration(to: .now) < .seconds(120)
+            self.configuration = selected
+            self.receipt = next
+            self.depth = depth
+            submittedAt = .now
+            savedTags = tags
+            tagError = nil
+            agentError = nil
+            guard next.crawl_id != receipt.crawl_id else { return }
+            // Only retire a fresh crawl created by this sheet. Never delete a
+            // reused snapshot's owner or the context of an existing AI task.
+            previousReceipts.append(receipt)
+            if fresh && agentSession == nil {
+                try await client.removeSubmission(receipt, configuration: configuration)
+                previousReceipts.removeLast()
+            }
+            agentSession = nil
+        } catch {
+            optionsError = self.receipt?.crawl_id == receipt.crawl_id
+                ? "Couldn’t confirm the new settings. \(error.localizedDescription)"
+                : "Previous crawl removal wasn’t confirmed. \(error.localizedDescription)"
+        }
+    }
+
+    func sendTask(for url: URL) async {
+        guard let configuration, let receipt, !busy, agentSession == nil else { return }
+        isSendingTask = true
+        defer { isSendingTask = false }
+        agentError = nil
+        // The task endpoint assembles context from the server's saved tags.
+        addTags()
+        await tagOperation?.value
+        guard tagError == nil else { return }
+        do {
+            agentSession = try await ArchiveBoxClient(discoveryTimeout: 120)
+                .submitAgentTask(agentPrompt, url: url, for: receipt, configuration: configuration)
+            agentPrompt = ""
+        } catch {
+            agentError = error.localizedDescription
         }
     }
 
@@ -141,7 +217,7 @@ final class ShareModel {
     }
 
     func finish() async -> Bool {
-        guard case .sent = state, !isRemoving else { return false }
+        guard case .sent = state, !busy else { return false }
         addTags()
         await tagOperation?.value
         return tagError == nil && tags == savedTags
@@ -164,7 +240,12 @@ final class ShareModel {
         guard let receipt, let configuration else { return }
         await tagOperation?.value
         do {
-            try await ArchiveBoxClient().removeSubmission(receipt, configuration: configuration)
+            let client = ArchiveBoxClient()
+            while let previous = previousReceipts.last {
+                try await client.removeSubmission(previous, configuration: configuration)
+                previousReceipts.removeLast()
+            }
+            try await client.removeSubmission(receipt, configuration: configuration)
             state = .removed
         } catch {
             removalError = error.localizedDescription

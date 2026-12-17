@@ -1,0 +1,61 @@
+ShareExtension/ShareModel.swift
+  s_53684f69a960d9::t_a7de8e0fa6be58 13-23,33-34,65-71,98,126-180,220,243-248
+ShareExtension/ShareView.swift
+  s_9af69332a83ac1::t_a90dc76f4d9c25 3,60,67,147,172,177,190,196-365
+Sources/ArchiveBoxCore/ArchiveBoxClient.swift
+  s_15f664cfe6e45d::t_e93f73168866d5 131-133,143-145,155-186,265-268,379-390
+Sources/ArchiveBoxCore/ServerAddress.swift
+  s_8e36546bbe8b4a::t_68bf5ece0212ef 58-77
+Tests/ArchiveBoxCoreTests/AddressTests.swift
+  s_c459fede409e6f::t_de1f64c0df75fa 141-157
+UITests/ArchiveBoxUITests.swift
+  s_53684f69a960d9::t_9686f3da8e41eb 151-153,155-160,164,168-223,228,232,246,582
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d903fff6466cafbc93a28982cadbf02123ca1ed8",
+  "prompts": {},
+  "sessions": {
+    "s_15f664cfe6e45d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e30-4361-77f0-9c79-59ddf3ec6368",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_53684f69a960d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27dd2-43bc-7d20-8231-11ffe9ce2234",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_8e36546bbe8b4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272eb-850c-7f13-a6c4-6ee8531c7ac4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_9af69332a83ac1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282ec-fe57-7291-958b-c26ec131a581",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_c459fede409e6f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a11efa-7096-7c32-84c6-8babceaecf9e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

@@ -265,6 +265,9 @@ import UIKit
         // WKWebView exposes authenticated download and blob completion callbacks;
         // SwiftUI's WebPage currently does not. Keep the surrounding UI in SwiftUI.
         #if os(iOS)
+        // Video Grid starts several muted previews together. iPhone otherwise
+        // presents a fullscreen player for each one, even with playsinline.
+        configuration.allowsInlineMediaPlayback = true
         configuration.applicationNameForUserAgent = "ArchiveBoxNative/iOS"
         routing.configuredOrigin = server
         routing.openNativeBack = { [weak self] in self?.onWebBack?() }

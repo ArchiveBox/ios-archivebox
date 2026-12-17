@@ -22,6 +22,8 @@ struct MainView: View {
     @State private var didChooseLaunchScreen = false
     @State private var selection: Screen? = .settings
     @State private var pages = WebPages()
+    @State private var openingAdd = false
+    @State private var addPage: PageSession?
     @State private var reloadIDs: [Screen: UUID] = [:]
     @State private var compactColumn: NavigationSplitViewColumn = .detail
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -129,8 +131,8 @@ struct MainView: View {
             guard settings.verifiedToken != nil else { return }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
         }
-        .task(id: settings.verifiedServer) {
-            guard settings.verifiedServer != nil else { return }
+        .task(id: pollingServer) {
+            guard pollingServer != nil else { return }
             while !Task.isCancelled {
                 await settings.refreshReachability()
                 do { try await Task.sleep(for: .seconds(5)) }
@@ -200,7 +202,7 @@ struct MainView: View {
                 searchQuery = query
                 focusSearch = query.isEmpty ? .search : nil
                 activate(.search)
-            case .add: activate(.add)
+            case .add: openAdd()
             case .snapshot(let server, let id):
                 do {
                     let configuration = try AppEnvironment.requireConfiguration()
@@ -226,12 +228,25 @@ struct MainView: View {
         .alert("Couldn’t open archived page", isPresented: Binding(get: { routeError != nil }, set: { if !$0 { routeError = nil } })) {
             Button("OK") { routeError = nil }
         } message: { Text(routeError ?? "") }
-        .onChange(of: addNavigationID) { activate(.add) }
+        #if os(iOS)
+        .onChange(of: settings.verifiedToken) {
+            if openingAdd { openAddPage() }
+        }
+        .onChange(of: settings.serverText) { cancelOpeningAdd() }
+        .onChange(of: settings.serverError ?? settings.tokenError) {
+            if openingAdd && settings.verifiedToken == nil { openAddPage() }
+        }
+        .onChange(of: addPageReady) {
+            if addPageReady { activate(.add, reloadIfSelected: false) }
+        }
+        #endif
+        .onChange(of: addNavigationID) { openAdd() }
         .onChange(of: settingsNavigationID) {
             settings.dismissSetupGuide()
             activate(.settings)
         }
         .onChange(of: settings.adminNavigationID) {
+            cancelOpeningAdd()
             selection = .admin
             compactColumn = .detail
             #if os(iOS)
@@ -250,6 +265,15 @@ struct MainView: View {
         }
     }
 
+    private var pollingServer: URL? {
+        #if os(iOS)
+        // WebKit's parallel requests for scripts and styles can occupy all
+        // ordinary HTTP slots on a single-CPU guest. Resume probes after load.
+        if settings.usingLocalServer && (openingAdd || displayedPage?.session.navigationLoading == true) { return nil }
+        #endif
+        return settings.verifiedServer
+    }
+
     private var usesPhoneHome: Bool {
         #if os(iOS)
         // A narrow iPad window still uses the sidebar layout. The full-screen
@@ -266,7 +290,13 @@ struct MainView: View {
         } detail: {
             let screen = selection ?? .settings
             Group {
-                if screen == .settings { SettingsView(model: settings) }
+                // A compact split view can instantiate the hidden Snapshots
+                // grid while connecting. Its queries and previews would run
+                // alongside the first page the user actually requested.
+                if usesPhoneHome && compactColumn == .sidebar && screen == .snapshots && displayedPage == nil {
+                    Color.clear
+                }
+                else if screen == .settings { SettingsView(model: settings) }
                 // Keep Admin reachable after any connection failure so Get Key
                 // can open the login and API Keys pages without a verified key.
                 else if !screen.isHelp && screen != .admin && (settings.switchingServer || (settings.busy && !settings.tokenText.isEmpty && settings.verifiedToken == nil)) {
@@ -498,7 +528,7 @@ struct MainView: View {
 
     private func sidebarSummary(compactHome: Bool = false) -> some View {
         SidebarSummary(settings: settings, authentication: pages.authentication,
-                       sidebarVisible: columnVisibility != .detailOnly, compactHome: compactHome) { activate(.activity) }
+                       sidebarVisible: pollingServer != nil && columnVisibility != .detailOnly, compactHome: compactHome) { activate(.activity) }
     }
 
     @ViewBuilder private var serverSwitcher: some View {
@@ -640,10 +670,10 @@ struct MainView: View {
     private var phoneHomeActions: some View {
         HStack(spacing: 10) {
             sidebarSearch
-            Button { activate(.add) } label: {
+            Button { openingAdd ? cancelOpeningAdd() : openAdd() } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                    Text("Add")
+                    Image(systemName: openingAdd ? "xmark" : "plus")
+                    Text(openingAdd ? "Opening…" : "Add")
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
@@ -654,7 +684,7 @@ struct MainView: View {
                 .background(Color.accentColor, in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Add URLs")
+            .accessibilityLabel(openingAdd ? "Cancel" : "Add URLs")
             .accessibilityIdentifier("sidebar.add")
         }
         .padding(.horizontal, 16)
@@ -667,8 +697,13 @@ struct MainView: View {
     @ViewBuilder private func rows(_ screens: [Screen]) -> some View {
         ForEach(screens, id: \.self) { screen in
             let title = screen.info.title
-            Button { activate(screen) } label: {
-                Label(title, systemImage: screen.info.icon)
+            let cancelling = screen == .add && openingAdd
+            Button {
+                if cancelling { cancelOpeningAdd() }
+                else if screen == .add { openAdd() }
+                else { activate(screen) }
+            } label: {
+                Label(cancelling ? "Opening Add URLs…" : title, systemImage: cancelling ? "xmark" : screen.info.icon)
                     .fontWeight(screen == .snapshots ? .semibold : .regular)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
@@ -677,12 +712,57 @@ struct MainView: View {
                 .listRowBackground(selection == screen ? Color.accentColor.opacity(0.18) : Color.clear)
                 .accessibilityAddTraits(selection == screen ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.\(screen.rawValue)")
-                .accessibilityHint(screen.isHelp ? "Opens in your browser" : "Shows \(title)")
+                .accessibilityHint(cancelling ? "Cancel" : screen.isHelp ? "Opens in your browser" : "Shows \(title)")
                 .disabled(screen != .add && screen != .settings && !screen.isHelp && settings.verifiedServer == nil)
         }
     }
 
+    private func cancelOpeningAdd() {
+        openingAdd = false
+        addPage = nil
+    }
+
+    private func openAdd() {
+        #if os(iOS)
+        // A cold guest can still be booting when Add is tapped. Keep the
+        // sidebar usable until the actual streamed form starts rendering.
+        if settings.usingLocalServer {
+            guard !openingAdd else { return }
+            settings.preserveExplicitNavigation()
+            openingAdd = true
+            openAddPage()
+            return
+        }
+        #endif
+        activate(.add)
+    }
+
+    #if os(iOS)
+    private var addPageReady: Bool {
+        guard openingAdd, let page = addPage else { return false }
+        // The header script runs before the URL field and can precede
+        // WebKit's first paint by several seconds on a cold guest.
+        return !page.isLoading && (!page.navigationLoading || page.errorMessage != nil)
+    }
+
+    private func openAddPage() {
+        guard let server = settings.verifiedServer, let token = settings.verifiedToken else {
+            if settings.serverError != nil || settings.tokenError != nil { activate(.settings) }
+            return
+        }
+        let page = pages.page(for: "add-\(server)", baseURL: settings.displayedBaseURL, server: server, token: token)
+        // Back to the menu leaves the same screen selected. Keep any edits
+        // there, but a completed submission has navigated away from /add/.
+        if !page.isLoading && (page.page.url?.path != "/add" || page.errorMessage != nil) {
+            reloadIDs[.add] = UUID()
+        }
+        page.load(server.appending(path: "add/"), requestID: reloadIDs[.add])
+        addPage = page
+    }
+    #endif
+
     private func activate(_ screen: Screen, reloadIfSelected: Bool = true) {
+        cancelOpeningAdd()
         settings.preserveExplicitNavigation()
         if screen.isHelp, let url = URL(string: screen.info.path) { openURL(url); return }
         // Only an explicit repeat click resets the page. Switching away and back
@@ -704,6 +784,7 @@ struct MainView: View {
     }
 
     private func openSnapshot(_ url: URL) {
+        cancelOpeningAdd()
         settings.preserveExplicitNavigation()
         snapshotDestination = url
         reloadIDs[.snapshots] = UUID()

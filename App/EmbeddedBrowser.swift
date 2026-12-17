@@ -14,6 +14,7 @@ import UIKit
     var isLoading = true
     var navigationLoading = false
     var nativeHeaderReady = false
+    @ObservationIgnored private var receivedHeader = false
     var loadingProgress = 0.0
     @ObservationIgnored private var loadingObservations: [NSKeyValueObservation] = []
     private var started = false
@@ -53,7 +54,6 @@ import UIKit
         // subframes may keep loading long after the main page is usable.
         routing.didStartProvisional = { [weak self] _ in
             guard let self else { return }
-            nativeHeaderReady = false
             #if os(iOS)
             searchEditorReady = false
             #endif
@@ -61,11 +61,11 @@ import UIKit
         }
         routing.didCommit = { [weak self] page in
             guard let self, page.url?.scheme != "about" else { return }
+            // WebKit may keep the previous document onscreen while parsing
+            // its replacement. Keep its Back button until the new header
+            // arrives or the document finishes without one.
+            receivedHeader = false
             NSLog("ArchiveBox page navigation %@: committed", diagnosticID)
-            // The Add form can take time to parse after response headers commit.
-            // Keep its loading cover until WebKit finishes the document instead
-            // of exposing the under-page color as an apparently blank form.
-            if page.url?.lastPathComponent == "add" { return }
             isLoading = false
         }
         routing.didFail = { [weak self] error in
@@ -77,7 +77,10 @@ import UIKit
             isLoading = false
             errorMessage = error.localizedDescription
         }
-        routing.nativeHeaderReady = { [weak self] in self?.nativeHeaderReady = true }
+        routing.nativeHeaderReady = { [weak self] in
+            self?.receivedHeader = true
+            self?.nativeHeaderReady = true
+        }
         #if os(iOS)
         (page as? MountedWebView)?.onMountChange = { [weak self] mounted in
             // A UIKit update can run inside SwiftUI's view update. Publish
@@ -102,6 +105,7 @@ import UIKit
         routing.didFinish = { [weak self] page in
             guard let self, page.url?.scheme != "about" else { return }
             NSLog("ArchiveBox page navigation %@: finished", diagnosticID)
+            nativeHeaderReady = receivedHeader
             isLoading = false
             #if os(iOS)
             // Older servers have no editor-ready bridge. They can still use
@@ -144,6 +148,7 @@ import UIKit
         navigation?.cancel()
         navigation = nil
         page.stopLoading()
+        nativeHeaderReady = false
         isLoading = true
         #if os(iOS)
         searchEditorReady = false
@@ -265,6 +270,53 @@ import UIKit
         routing.openNativeBack = { [weak self] in self?.onWebBack?() }
         configuration.userContentController.add(routing, name: "archiveBoxNativeHeader")
         configuration.userContentController.add(routing, name: "archiveBoxNativeSearch")
+        // The same Add form can open from the sidebar or from an admin link.
+        // Set input traits before focus and handle schemes pasted in mixed case
+        // before the server's URL counter reads the textarea.
+        configuration.userContentController.addUserScript(WKUserScript(source: #"""
+            if (/^\/add\/?$/.test(location.pathname)) {
+                // The form is streamed ahead of the plugin settings. Apply the
+                // traits as soon as the field arrives, before the first tap.
+                const observer = new MutationObserver(() => {
+                    const urls = document.querySelector('#add-form textarea[name="url"]');
+                    if (!urls) return;
+                    observer.disconnect();
+                    urls.autocapitalize = 'off';
+                    urls.setAttribute('autocorrect', 'off');
+                    urls.spellcheck = false;
+                    urls.inputMode = 'url';
+                    urls.addEventListener('input', event => {
+                        if (event.isComposing) return;
+                        const normalized = urls.value.replace(/(^|[\s,])https?:\/\//gi, prefix => prefix.toLowerCase());
+                        if (normalized === urls.value) return;
+                        const {selectionStart, selectionEnd} = urls;
+                        urls.value = normalized;
+                        urls.setSelectionRange(selectionStart, selectionEnd);
+                    }, true);
+                });
+                // The server switches to a full-screen progress panel after
+                // validation. Keep the real form scrollable and show its status
+                // on the submit button while WebKit performs the normal POST.
+                window.addEventListener('submit', event => {
+                    const form = event.target;
+                    if (event.defaultPrevented || form.id !== 'add-form') return;
+                    const progress = document.getElementById('in-progress');
+                    const button = form.querySelector('button#submit');
+                    if (!button || !progress || form.style.display !== 'none') return;
+                    const label = button.textContent;
+                    button.textContent = progress.textContent.trim();
+                    button.disabled = true;
+                    progress.style.display = 'none';
+                    form.style.removeProperty('display');
+                    window.addEventListener('pageshow', () => {
+                        button.disabled = false;
+                        button.textContent = label;
+                    }, {once: true});
+                });
+                observer.observe(document, {childList: true, subtree: true});
+                document.addEventListener('DOMContentLoaded', () => observer.disconnect(), {once: true});
+            }
+            """#, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let webPage = MountedWebView(frame: .zero, configuration: configuration)
         #else
         configuration.userContentController.addUserScript(
@@ -313,7 +365,7 @@ struct ServerWebView: View {
         EmbeddedWebView(page: (displayedSession ?? session).page)
             .allowsHitTesting(displayedSession == nil || displayedSession === session)
             .overlay {
-                if displayedSession == nil && session.isLoading && session.errorMessage == nil {
+                if url.lastPathComponent != "add" && displayedSession == nil && session.isLoading && session.errorMessage == nil {
                     ProgressView("Connecting…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.background)

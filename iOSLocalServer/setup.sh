@@ -42,5 +42,7 @@ uv run --no-project --python /venv/bin/python python -m archivebox.workers.http_
 # first request and Chrome recovery. Let the web worker finish loading first.
 IFS= read -r ready
 test "$ready" = ready
-archivebox run --daemon >>logs/worker_runner.log 2>&1 &
+# Keep the background runner from competing with interactive HTTP requests
+# on the only guest CPU, especially during its own Django startup.
+nice -n 15 archivebox run --daemon >>logs/worker_runner.log 2>&1 &
 wait -n

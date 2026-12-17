@@ -818,10 +818,9 @@ final class ArchiveBoxUITests: XCTestCase {
         app.buttons["sidebar.add"].tap()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15))
         XCTAssertEqual(app.scrollViews["add.content"].frame.maxY, app.frame.maxY, accuracy: 1)
-        if app.staticTexts["Loading Add URLs…"].exists {
-            attach("Add URLs loading", app: app)
-            XCTAssertTrue(embeddedBack(app).isHittable)
-        }
+        XCTAssertFalse(app.staticTexts["Loading Add URLs…"].exists)
+        XCTAssertFalse(app.staticTexts["Connecting…"].isHittable)
+        XCTAssertTrue(embeddedBack(app).isHittable)
         XCTAssertTrue(app.webViews.links["Home"].firstMatch.waitForExistence(timeout: 30))
         assertBackPlacement(app)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["Loading Add URLs…"])

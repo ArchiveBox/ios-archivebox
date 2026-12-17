@@ -50,3 +50,17 @@ import Testing
     invalid.schema_version = 2
     #expect(throws: (any Error).self) { try invalid.validate() }
 }
+
+@Test func choosingAShareServerUpdatesBrowsingAndSubmissionTogether() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appending(path: "docs/server_registry.example.json"))
+    var registry = try JSONDecoder().decode(ServerRegistry.self, from: data)
+    let profiles = registry.servers
+    for profile in profiles {
+        registry.selectDefaultServer(profile.id)
+        try registry.validate()
+        #expect(registry.active_server == profile)
+        #expect(registry.default_servers == [profile])
+        #expect(registry.servers == profiles)
+    }
+}

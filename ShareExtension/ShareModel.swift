@@ -6,6 +6,95 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class ShareModel {
+    var servers: [ServerConfiguration] = []
+    var current = ShareSubmission()
+    private var submissions: [String: ShareSubmission] = [:]
+
+    func load(items: [NSExtensionItem]) async {
+        do {
+            // Remove old extension-private suggestions; new ones are shared so
+            // Connection Settings can erase them when a server is forgotten.
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("share.recentTags.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            var links: [URL] = []
+            for item in items {
+                for provider in item.attachments ?? [] {
+                    if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                        links += try await Self.loadLinks(provider, type: UTType.url.identifier)
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                        links += try await Self.loadLinks(provider, type: UTType.plainText.identifier)
+                    }
+                }
+                if let text = item.attributedContentText?.string { links += SharedLinks.extract(from: text) }
+            }
+            try Task.checkCancellation()
+            current.urls = SharedLinks.unique(links.filter(SharedLinks.isWebURL))
+            guard !current.urls.isEmpty else { throw ArchiveBoxError.message("This item doesn’t contain a web link. Share a URL from your browser or another app.") }
+            try await selectServer(nil)
+        } catch {
+            if !Task.isCancelled { current.state = .failed(error.localizedDescription) }
+        }
+    }
+
+    func selectServer(_ selection: ServerConfiguration?) async throws {
+        guard !current.busy else { return }
+        let registry = try AppEnvironment.store.load()
+        servers = registry.servers.filter(\.hasAPIKey)
+        let id = selection?.id ?? registry.default_server_ids.first
+        guard let saved = servers.first(where: { $0.id == id }), selection == nil || selection?.server == saved.server else {
+            throw ArchiveBoxError.message("Open the ArchiveBox app first to test and save your server and API key, then share this link again.")
+        }
+        // Each destination owns its receipt, drafts, persona and AI session. Switching
+        // back must never repeat the POST or send another server's credentials.
+        if let existing = submissions[saved.id] {
+            guard existing.configuration?.server == saved.server, existing.configuration?.token == saved.token else {
+                throw ArchiveBoxError.message("The saved connection changed. Share this link again.")
+            }
+            current = existing
+        } else {
+            let next = ShareSubmission()
+            next.urls = current.urls
+            next.depth = current.depth
+            next.configuration = saved
+            next.recentTags = try AppEnvironment.store.recentTags(serverID: saved.id)
+            next.state = .ready
+            submissions[saved.id] = next
+            current = next
+            await next.submit()
+        }
+        guard case .sent = current.state, !current.isRemoving else { return }
+        if selection != nil {
+            // Re-read after the network request so edits in the app are preserved.
+            var latest = try AppEnvironment.store.load()
+            guard latest.servers.contains(saved) else {
+                throw ArchiveBoxError.message("The saved connection changed. Choose a server again.")
+            }
+            latest.selectDefaultServer(saved.id)
+            try AppEnvironment.store.save(latest)
+        }
+        if current.personas.isEmpty { await current.loadPersonas() }
+    }
+
+    /// Convert provider values inside the callback, so non-Sendable NSItemProvider payloads
+    /// never cross the concurrency boundary. Host apps use both URL and string representations.
+    private static func loadLinks(_ provider: NSItemProvider, type: String) async throws -> [URL] {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
+                if let error { continuation.resume(throwing: error); return }
+                if let url = item as? URL { continuation.resume(returning: [url]); return }
+                if let text = item as? String { continuation.resume(returning: SharedLinks.extract(from: text)); return }
+                if let data = item as? Data, let text = String(data: data, encoding: .utf8) {
+                    continuation.resume(returning: SharedLinks.extract(from: text)); return
+                }
+                continuation.resume(returning: [])
+            }
+        }
+    }
+}
+
+@MainActor @Observable
+final class ShareSubmission {
     enum State: Equatable { case loading, ready, sending, sent(Int), removed, failed(String) }
     var state: State = .loading
     var urls: [URL] = []
@@ -34,59 +123,14 @@ final class ShareModel {
     private var previousReceipts: [SubmissionReceipt] = []
     @ObservationIgnored private var tagOperation: Task<Void, Never>?
 
-    func load(items: [NSExtensionItem]) async {
+    func loadPersonas() async {
+        guard let configuration else { return }
         do {
-            // Remove old extension-private suggestions; new ones are shared so
-            // Connection Settings can erase them when a server is forgotten.
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("share.recentTags.") {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
-            var links: [URL] = []
-            for item in items {
-                for provider in item.attachments ?? [] {
-                    if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                        links += try await Self.loadLinks(provider, type: UTType.url.identifier)
-                    } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                        links += try await Self.loadLinks(provider, type: UTType.plainText.identifier)
-                    }
-                }
-                if let text = item.attributedContentText?.string { links += SharedLinks.extract(from: text) }
-            }
-            try Task.checkCancellation()
-            urls = SharedLinks.unique(links.filter(SharedLinks.isWebURL))
-            guard !urls.isEmpty else { throw ArchiveBoxError.message("This item doesn’t contain a web link. Share a URL from your browser or another app.") }
-            guard let configuration = try AppEnvironment.store.load().default_servers.first else {
-                throw ArchiveBoxError.message("Open the ArchiveBox app first to test and save your server and API key, then share this link again.")
-            }
-            self.configuration = configuration
-            recentTags = try AppEnvironment.store.recentTags(serverID: configuration.id)
-            state = .ready
-            await submit()
-            guard case .sent = state else { return }
-            do {
-                let available = try await ArchiveBoxClient().personas(server: configuration.server, token: configuration.token)
-                personas = ["Default"] + available.map(\.name).filter { $0 != "Default" }
-            } catch {
-                personaError = error.localizedDescription
-            }
+            let available = try await ArchiveBoxClient().personas(server: configuration.server, token: configuration.token)
+            personas = ["Default"] + available.map(\.name).filter { $0 != "Default" }
+            personaError = nil
         } catch {
-            if !Task.isCancelled { state = .failed(error.localizedDescription) }
-        }
-    }
-
-    /// Convert provider values inside the callback, so non-Sendable NSItemProvider payloads
-    /// never cross the concurrency boundary. Host apps use both URL and string representations.
-    private static func loadLinks(_ provider: NSItemProvider, type: String) async throws -> [URL] {
-        try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
-                if let error { continuation.resume(throwing: error); return }
-                if let url = item as? URL { continuation.resume(returning: [url]); return }
-                if let text = item as? String { continuation.resume(returning: SharedLinks.extract(from: text)); return }
-                if let data = item as? Data, let text = String(data: data, encoding: .utf8) {
-                    continuation.resume(returning: SharedLinks.extract(from: text)); return
-                }
-                continuation.resume(returning: [])
-            }
+            personaError = error.localizedDescription
         }
     }
 
@@ -94,7 +138,7 @@ final class ShareModel {
         guard let configuration, state == .ready else { return }
         state = .sending
         do {
-            receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: configuration)
+            receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: configuration, depth: depth)
             submittedAt = .now
             state = .sent(urls.count)
             if isRemoving { await removeSubmission(); return }

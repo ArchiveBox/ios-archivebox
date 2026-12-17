@@ -13,7 +13,7 @@ final class MacShareViewController: NSViewController {
         super.viewDidLoad()
         preferredContentSize = NSSize(width: 480, height: 460)
         let model = ShareModel()
-        let host = NSHostingController(rootView: ShareView(model: model, finish: { [weak self] in
+        let host = NSHostingController(rootView: ShareView(share: model, finish: { [weak self] in
             self?.operation?.cancel()
             self?.extensionContext?.completeRequest(returningItems: nil)
         }))

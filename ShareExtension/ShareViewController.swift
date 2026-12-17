@@ -10,7 +10,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let model = ShareModel()
-        let host = UIHostingController(rootView: ShareView(model: model, finish: { [weak self] in
+        let host = UIHostingController(rootView: ShareView(share: model, finish: { [weak self] in
             self?.operation?.cancel()
             self?.extensionContext?.completeRequest(returningItems: nil)
         }))

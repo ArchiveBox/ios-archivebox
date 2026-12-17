@@ -9,6 +9,7 @@ import UIKit
 
 struct MainView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -112,6 +113,9 @@ struct MainView: View {
                 columnVisibility = .all
             }
             #endif
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { settings.refreshShareServer() }
         }
         .task(id: settings.verifiedToken) {
             // Ask after setup gives this permission context, not over the welcome.

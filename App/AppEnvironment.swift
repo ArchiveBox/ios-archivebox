@@ -1,7 +1,7 @@
 import ArchiveBoxCore
 import Foundation
 
-// The app owns registry edits. Share/Safari extensions read immutable destinations.
+// The app owns saved profiles. The share sheet can select a saved destination.
 enum AppEnvironment {
     static func requireConfiguration() throws -> ServerConfiguration {
         guard let configuration = try store.load().active_server else {

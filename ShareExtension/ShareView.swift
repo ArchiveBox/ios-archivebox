@@ -3,12 +3,13 @@ import SwiftUI
 import WebKit
 
 struct ShareView: View {
-    @Bindable var model: ShareModel
+    let share: ShareModel
     let finish: () -> Void
     @State private var confirmingRemoval = false
     @FocusState private var editingTags: Bool
 
     var body: some View {
+        @Bindable var model = share.current
         NavigationStack {
             Group {
                 switch model.state {
@@ -26,6 +27,7 @@ struct ShareView: View {
                     ContentUnavailableView {
                         Label("Couldn’t save link", systemImage: "exclamationmark.circle")
                     } description: { Text(message) } actions: {
+                        if !share.servers.isEmpty { serverPicker }
                         Button("Close", action: finish).buttonStyle(.glass).keyboardShortcut(.cancelAction)
                     }
                 case .ready, .sending, .sent:
@@ -52,12 +54,11 @@ struct ShareView: View {
                                             Text("URL: \(url.absoluteString)").lineLimit(3).textSelection(.enabled)
                                         }
                                     }
-                                    Label("Server: \(model.configuration?.server.absoluteString ?? "ArchiveBox")", systemImage: "server.rack")
-                                        .textSelection(.enabled)
+                                    serverPicker
                                 }
                                 .font(.callout)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                ShareOptions(model: model)
+                                ShareOptions(model: model).id(model.configuration?.id)
                                 if let error = model.removalError {
                                     Label("Removal wasn’t confirmed", systemImage: "exclamationmark.triangle")
                                         .foregroundStyle(.orange)
@@ -191,10 +192,41 @@ struct ShareView: View {
         }
         .tint(Color("AccentColor"))
     }
+
+    private var serverPicker: some View {
+        let model = share.current
+        let label = model.configuration.map { "Server: \($0.server.absoluteString)" } ?? "Choose server"
+        // Keep the port visible on narrow menus. Include the scheme when it
+        // distinguishes HTTP and HTTPS connections.
+        let showScheme = Set(share.servers.map { $0.server.scheme }).count > 1
+        return Menu {
+            ForEach(share.servers) { server in
+                Button {
+                    Task {
+                        do { try await share.selectServer(server) }
+                        catch { share.current.optionsError = error.localizedDescription }
+                    }
+                } label: {
+                    Label(showScheme ? server.server.absoluteString : server.server.formatted(.url.scheme(.never).host(.always).port(.always)),
+                          systemImage: server.id == model.configuration?.id ? "checkmark.circle.fill" : "server.rack")
+                }
+                .accessibilityLabel(server.server.absoluteString)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Label(label, systemImage: "server.rack").lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.caption)
+            }
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("shareServer")
+        .disabled(model.busy)
+    }
 }
 
 private struct ShareOptions: View {
-    @Bindable var model: ShareModel
+    @Bindable var model: ShareSubmission
     @State private var showPrompt = false
     @State private var selectedURL: URL?
     @State private var pageURL: URL?

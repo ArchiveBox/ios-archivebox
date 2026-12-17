@@ -9,19 +9,30 @@ final class SettingsModel {
     private let validationDiagnosticID = String(UUID().uuidString.prefix(8))
     var rememberedServers: [ServerConfiguration] = []
     var quickSwitchServers: [ServerConfiguration] {
-        rememberedServers.filter { !$0.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        rememberedServers.filter(\.hasAPIKey)
     }
     var switchingServer = false
+
+    func refreshShareServer() {
+        // A foregrounded app may still have a different server's pages open.
+        // Leave an unfinished connection draft alone on ordinary app switches.
+        guard let server_id, let registry = try? AppEnvironment.store.load(),
+              let saved = registry.active_server, saved.id != server_id,
+              saved.id == registry.default_server_ids.first, saved.hasAPIKey else { return }
+        useRememberedServer(saved)
+    }
 
     func useRememberedServer(_ configuration: ServerConfiguration) {
         do {
             var registry = try AppEnvironment.store.load()
             guard let saved = registry.servers.first(where: { $0.id == configuration.id }) else { return }
-            registry.active_server_id = saved.id
-            try AppEnvironment.store.save(registry)
+            if registry.active_server_id != saved.id {
+                registry.active_server_id = saved.id
+                try AppEnvironment.store.save(registry)
+            }
             serverChanged()
             #if os(macOS)
-            connectionMode = .remote
+            connectionMode = [ServerAddress.localAPI, ServerAddress.localServer].contains(saved.server) ? .local : .remote
             UserDefaults.standard.set(connectionMode.rawValue, forKey: "connectionMode")
             #endif
             server_id = saved.id
@@ -503,8 +514,7 @@ final class SettingsModel {
         registry.servers.removeAll { $0.id == configuration.id }
         registry.servers.insert(configuration, at: 0)
         if selects_destination {
-            registry.active_server_id = configuration.id
-            registry.default_server_ids = [configuration.id]
+            registry.selectDefaultServer(configuration.id)
         }
         try AppEnvironment.store.save(registry)
         rememberedServers = registry.servers
@@ -744,7 +754,7 @@ struct SettingsView: View {
                                     .font(.subheadline.monospaced()).lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } icon: { Image(systemName: "clock.arrow.circlepath") }
-                            if !saved.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if saved.hasAPIKey {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.title3).foregroundStyle(.green)
                                     .accessibilityLabel("Saved API key; ready to switch")

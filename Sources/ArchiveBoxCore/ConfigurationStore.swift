@@ -13,6 +13,8 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
         self.id = id; self.name = name.isEmpty ? (server.host() ?? server.absoluteString) : name
         self.server = server; self.token = token; self.persona = persona
     }
+    public var hasAPIKey: Bool { !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     enum CodingKeys: String, CodingKey { case id, name, server, token, persona }
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
@@ -35,11 +37,18 @@ public struct ServerRegistry: Codable, Sendable, Equatable {
     public var default_servers: [ServerConfiguration] {
         default_server_ids.compactMap { id in servers.first { $0.id == id } }
     }
+    // A share destination also selects the collection to open in the app.
+    // Browsing alone still changes only active_server_id.
+    public mutating func selectDefaultServer(_ id: String) {
+        active_server_id = id
+        default_server_ids = [id]
+    }
+
     public mutating func upsert(_ configuration: ServerConfiguration) {
         if let index = servers.firstIndex(where: { $0.id == configuration.id }) {
             servers[index] = configuration
         } else {
-            if servers.isEmpty { active_server_id = configuration.id; default_server_ids = [configuration.id] }
+            if servers.isEmpty { selectDefaultServer(configuration.id) }
             servers.append(configuration)
         }
     }
@@ -68,7 +77,7 @@ public struct ServerRegistry: Codable, Sendable, Equatable {
     }
 }
 
-/// One atomic, device-only Keychain registry shared with the read-only extensions.
+/// One atomic, device-only Keychain registry shared with the app extensions.
 /// Submitted URLs, receipts, and browser sessions remain in memory.
 public struct ConfigurationStore: Sendable {
     private let item: KeychainItem

@@ -153,6 +153,9 @@ final class ArchiveBoxUITests: XCTestCase {
     private func shareFromSafari(_ url: URL) -> XCUIApplication {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.open(url)
+        if safari.staticTexts["View Bookmarks, Share Menu, and Open Tabs"].exists {
+            safari.buttons["xmark.circle.fill"].tap()
+        }
         let share = safari.toolbars.buttons["Share"].firstMatch
         if !share.exists { safari.buttons["MoreMenuButton"].tap() }
         let nativeShare = share.exists ? share : safari.buttons["ShareButton"]
@@ -166,6 +169,63 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(archiveBox.waitForExistence(timeout: 5), safari.debugDescription)
         archiveBox.tap()
         return safari
+    }
+
+    func testShareServerUpdatesDefault() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let env = ProcessInfo.processInfo.environment
+        let first = try XCTUnwrap(env["ARCHIVEBOX_TEST_SERVER"])
+        let second = try XCTUnwrap(env["ARCHIVEBOX_TEST_SECOND_SERVER"])
+        XCTAssertNotEqual(first, second)
+        app.launch()
+        skipIntroductionIfNeeded(app)
+        for (server, token) in [(first, try XCTUnwrap(env["ARCHIVEBOX_TEST_TOKEN"])),
+                                (second, try XCTUnwrap(env["ARCHIVEBOX_TEST_SECOND_TOKEN"]))] {
+            var link = URLComponents(string: "archivebox://connect")!
+            link.queryItems = [URLQueryItem(name: "server", value: server), URLQueryItem(name: "api_key", value: token)]
+            app.open(try XCTUnwrap(link.url))
+            if app.buttons["Use this server"].waitForExistence(timeout: 3) { app.buttons["Use this server"].tap() }
+            XCTAssertTrue(app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "serverURL", server)).firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20))
+        }
+
+        let safari = shareFromSafari(try XCTUnwrap(URL(string: "https://archivebox.io/")))
+        let picker = safari.buttons["shareServer"]
+        XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30))
+        XCTAssertEqual(picker.label, "Server: \(second)")
+        picker.tap()
+        attach("Share servers", app: safari)
+        safari.buttons[first].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(first)", timeout: 15))
+        XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        safari.buttons["sharePersona"].tap()
+        XCTAssertTrue(safari.buttons["AppleAcceptance"].exists)
+        XCTAssertFalse(safari.buttons["SecondServer"].exists)
+        safari.buttons["Default"].tap()
+        safari.buttons["Add suggested tag archivebox"].tap()
+        XCTAssertTrue(safari.staticTexts["Tags saved"].waitForExistence(timeout: 15))
+        attach("Selected share server", app: safari)
+        // Returning to a saved copy restores its own tags and receipt.
+        picker.tap()
+        safari.buttons[second].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(second)", timeout: 5))
+        XCTAssertFalse(safari.buttons["Remove tag archivebox"].exists)
+        picker.tap()
+        safari.buttons[first].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(first)", timeout: 5))
+        XCTAssertTrue(safari.buttons["Remove tag archivebox"].exists)
+        safari.buttons["Done"].tap()
+
+        // The app was still on Connection Settings while Safari hosted the sheet.
+        app.activate()
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "serverURL", first)).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20))
+        let next = shareFromSafari(try XCTUnwrap(URL(string: "https://news.ycombinator.com/")))
+        XCTAssertTrue(next.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30))
+        XCTAssertEqual(next.buttons["shareServer"].label, "Server: \(first)")
+        XCTAssertTrue(next.buttons["Add suggested tag archivebox"].exists)
+        next.buttons["Done"].tap()
     }
 
     func testShareCaptureOptionsUsingSavedConnection() throws {

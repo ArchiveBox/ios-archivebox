@@ -10,6 +10,10 @@ export SERVER_SECURITY_MODE=safe-onedomain-nojsreplay WEB_CONCURRENCY=1
 export SEARCH_BACKEND_ENGINE=ripgrep SEARCH_BACKEND_SONIC_ENABLED=False
 export CHROME_PAGE_READY_TIMEOUT_MS=30000
 
+# On a single virtual CPU, a second Chromium often fails to start before
+# the crawl deadline. Save the original page, its assets and searchable text
+# by default. An explicit plugin selection still belongs to the crawl.
+export PLUGINS=wget,htmltotext
 version=$(cat /opt/archivebox/version)
 IFS= read -r password
 if [ ! -f index.sqlite3 ] || [ "$(cat .archivebox_version 2>/dev/null || true)" != "$version" ]; then

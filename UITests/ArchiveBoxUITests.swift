@@ -18,11 +18,15 @@ final class LocalServerUITests: XCTestCase {
         password.tap()
         password.typeText(UUID().uuidString)
         app.buttons["startLocalServer"].tap()
+        XCTAssertTrue(app.progressIndicators["localServerProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 420), app.debugDescription)
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if prompt.waitForExistence(timeout: 3), prompt.label.contains("Notifications") {
             prompt.buttons.firstMatch.tap()
         }
+        let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.server.'"))
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertTrue(saved.firstMatch.label.hasPrefix("http://127.0.0.1:"))
         let save = app.buttons["saveConnection"]
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         let screenshot = XCTAttachment(screenshot: app.screenshot())

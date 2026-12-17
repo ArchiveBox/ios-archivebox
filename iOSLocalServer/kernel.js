@@ -1,10 +1,22 @@
 import {BaseDisk, bundledBoot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
+import server from './server.py';
 import setup from './setup.sh';
 import index from './node_modules/index.sqlite3.gz';
 
 let vm, endpoint, secret, commit;
 const fail = error => postMessage({error: String(error)});
-const status = status => postMessage({status});
+// Advance only when the guest reaches a real milestone.
+const stages = ['Setting password…', 'Loading Linux…', 'Opening the data disk…', 'Opening the collection…',
+    'Preparing your collection…', 'Checking folders…', 'Checking the index…', 'Checking links…',
+    'Creating administrator…', 'Starting ArchiveBox…', 'Loading settings…', 'Opening the database…', 'Loading ArchiveBox…',
+    'Checking the API…', 'Loading templates…', 'Connecting to ArchiveBox…'];
+let step = 0;
+function status(status) {
+    const next = stages.indexOf(status) + 1;
+    if (next <= step) return;
+    step = next;
+    postMessage({status, progress: step / (stages.length + 1)});
+}
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function channel(...args) {
@@ -128,20 +140,35 @@ async function forward(id) {
     } finally { ws.close(); }
 }
 
+// Use the pinned Django image's PBKDF2 settings. Doing millions of SHA256
+// rounds inside the emulated CPU dominates first-run setup on a phone.
+async function encodePassword(password) {
+    const salt = crypto.randomUUID().replaceAll('-', '');
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({
+        name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 1500000,
+    }, key, 256);
+    return 'pbkdf2_sha256$1500000$' + salt + '$' + new Uint8Array(bits).toBase64();
+}
+
 async function boot(options) {
     ({endpoint, secret} = options);
+    if (options.fresh) status('Setting password…');
+    const encoded = options.fresh ? await encodePassword(options.password) : '';
+    options.password = '';
     status('Loading Linux…');
     const kernel = await loadKernelModule(options.kernel, {smp: false});
     status('Opening the data disk…');
     vm = await createKernel({
         kernel, cpus: 1, memoryMiB: 1536, net, ...await disks(kernel, options),
-        mounts: {'/mnt/archivebox': {fs: {'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
+        mounts: {'/mnt/archivebox': {fs: {'server.py': new TextEncoder().encode(server), 'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
     });
     vm.exited.then(() => fail('Linux stopped.'));
     status('Opening the collection…');
     const process = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin], {user:'user', pty:false});
     const input = process.stdin.getWriter();
-    await input.write(options.password + '\n');
+    await input.write(encoded + '\n');
+    let token = '';
     process.ended.then(() => fail('ArchiveBox exited.'));
     // First-run migrations run before Django can accept connections.
     const starting = Promise.withResolvers();
@@ -151,6 +178,10 @@ async function boot(options) {
             const lines = (partial + text).split('\n');
             partial = lines.pop().slice(-4096);
             for (const line of lines) {
+                if (line.startsWith('ARCHIVEBOX_TOKEN ')) token = line.slice(17);
+                if (line.includes('Verifying archive folder structure')) status('Checking folders…');
+                if (line.includes('Verifying main SQL index')) status('Checking the index…');
+                if (line.includes('Checking links from indexes')) status('Checking links…');
                 if (line.startsWith('ARCHIVEBOX_STARTUP ')) status(line.slice(19));
                 if (line === 'ARCHIVEBOX_SERVER_START') starting.resolve();
             }
@@ -165,29 +196,11 @@ async function boot(options) {
         if (response?.ok && await response.text() === 'OK') break;
         await delay(750);
     }
-    // /health/ is intentionally cheap. Finish the first schema construction
-    // before the native client starts its normal discovery request.
     status('Connecting to ArchiveBox…');
-    const schema = await fetchGuest('/api/v1/openapi.json', {signal: deadline});
-    if (!schema.ok || !(await schema.json()).paths?.['/api/v1/auth/check_api_token']) {
-        throw Error('Could not load the ArchiveBox API.');
-    }
+    if (commit && !token) throw Error('Could not sign in as admin.');
     await vm.sync();
+    if (commit) await commit();
     setInterval(() => vm.sync().catch(fail), 5000);
-    let token = '';
-    if (options.password) {
-        const result = await fetchGuest('/api/v1/auth/get_api_token', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({username:'admin', password:options.password}),
-        });
-        options.password = '';
-        token = (await result.json()).token || '';
-    }
-    if (commit) {
-        if (!token) throw Error('Could not sign in as admin.');
-        await vm.sync();
-        await commit();
-    }
     await input.write('ready\n');
     await input.close();
     const control = channel('ready');

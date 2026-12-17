@@ -14,35 +14,24 @@ export CHROME_PAGE_READY_TIMEOUT_MS=30000
 # the crawl deadline. Save the original page, its assets and searchable text
 # by default. An explicit plugin selection still belongs to the crawl.
 export PLUGINS=wget,htmltotext
-version=$(cat /opt/archivebox/version)
-IFS= read -r password
-if [ ! -f index.sqlite3 ] || [ "$(cat .archivebox_version 2>/dev/null || true)" != "$version" ]; then
-    echo 'ARCHIVEBOX_STARTUP Preparing your collection…'
-    # Existing collections always keep their own index. Let ArchiveBox create
-    # the administrator, machine, signing key and persona on this device.
-    if [ ! -e index.sqlite3 ]; then
-        test -n "$password"
-        gzip -dc /mnt/archivebox/index.sqlite3.gz > index.sqlite3
-        ADMIN_USERNAME=admin ADMIN_PASSWORD="$password" archivebox init </dev/null
-    else
-        archivebox init </dev/null
-    fi
-    printf '%s\n' "$version" > .archivebox_version
+IFS= read -r encoded
+if [ ! -e index.sqlite3 ]; then
+    test -n "$encoded"
+    gzip -dc /mnt/archivebox/index.sqlite3.gz > index.sqlite3
+else
+    test -z "$encoded"
 fi
-unset password
-echo 'ARCHIVEBOX_STARTUP Starting ArchiveBox…'
-echo 'ARCHIVEBOX_SERVER_START'
-# On WebKit the supervisor's own Python imports exceed the CLI's five-second
-# readiness deadline. The app owns the VM lifecycle, so launch the same two
-# ArchiveBox workers directly and end the guest session if either exits.
+# Keep credentials out of process arguments, environment and log files.
 export DATA_DIR="$PWD" MALLOC_ARENA_MAX=2
-uv run --no-project --python /venv/bin/python python -m archivebox.workers.http_server \
-    --host=127.0.0.1 --port=5797 >>logs/worker_uvicorn.log 2>&1 &
-# On a single CPU, importing Django twice concurrently delays both the
-# first request and Chrome recovery. Let the web worker finish loading first.
-IFS= read -r ready
-test "$ready" = ready
-# Keep the background runner from competing with interactive HTTP requests
-# on the only guest CPU, especially during its own Django startup.
-nice -n 15 archivebox run --daemon >>logs/worker_runner.log 2>&1 &
+printf '%s\n' "$encoded" | uv run --no-project --python /venv/bin/python python -u /mnt/archivebox/server.py &
+unset encoded
+# Wait for either worker even during startup. A failed initialization must
+# exit immediately instead of stranding the shell in a read for "ready".
+exec 3<&0
+(
+    IFS= read -r ready <&3
+    test "$ready" = ready
+    # Favor interactive requests over the runner on the single guest CPU.
+    exec nice -n 15 archivebox run --daemon >>logs/worker_runner.log 2>&1
+) &
 wait -n

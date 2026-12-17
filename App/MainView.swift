@@ -284,6 +284,12 @@ struct MainView: View {
         #endif
     }
 
+    private var connecting: some View {
+        ProgressView("Connecting to server…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("server.switching")
+    }
+
     private func mainNavigation(visibility: Binding<NavigationSplitViewVisibility>) -> some View {
         NavigationSplitView(columnVisibility: visibility, preferredCompactColumn: $compactColumn) {
             sidebarColumn
@@ -300,9 +306,17 @@ struct MainView: View {
                 // Keep Admin reachable after any connection failure so Get Key
                 // can open the login and API Keys pages without a verified key.
                 else if !screen.isHelp && screen != .admin && (settings.switchingServer || (settings.busy && !settings.tokenText.isEmpty && settings.verifiedToken == nil)) {
-                    ProgressView("Connecting to server…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityIdentifier("server.switching")
+                    #if os(iOS)
+                    if settings.usingLocalServer {
+                        LocalServerProgress(local: settings.localServer)
+                            .padding()
+                            .accessibilityIdentifier("server.switching")
+                    } else {
+                        connecting
+                    }
+                    #else
+                    connecting
+                    #endif
                 }
                 else if !screen.isHelp && screen != .admin && !settings.tokenText.isEmpty && settings.verifiedToken == nil {
                     ContentUnavailableView {
@@ -527,8 +541,22 @@ struct MainView: View {
     }
 
     private func sidebarSummary(compactHome: Bool = false) -> some View {
-        SidebarSummary(settings: settings, authentication: pages.authentication,
+        let summary = SidebarSummary(settings: settings, authentication: pages.authentication,
                        sidebarVisible: pollingServer != nil && columnVisibility != .detailOnly, compactHome: compactHome) { activate(.activity) }
+        #if os(iOS)
+        // Keep the sidebar footprint stable while restoring a saved local server.
+        let starting = settings.usingLocalServer && settings.localServer.status != nil
+        return summary.opacity(starting ? 0 : 1).accessibilityHidden(starting)
+            .overlay {
+                if starting {
+                    LocalServerProgress(local: settings.localServer)
+                        .font(.subheadline)
+                        .padding(.horizontal, 12)
+                }
+            }
+        #else
+        return summary
+        #endif
     }
 
     @ViewBuilder private var serverSwitcher: some View {

@@ -36,7 +36,7 @@ await writeFile(index + '.gz', gzipSync(await readFile(index)));
 // resources come from the app bundle, including the kernel's disk template.
 const {outputFiles: [worker]} = await require('esbuild').build({
     entryPoints: ['kernel.js'], platform: 'browser', bundle: true, write: false,
-    define: {'import.meta.url': '"file:///unkernel/"'}, loader: {'.sh': 'text', '.gz': 'binary'},
+    define: {'import.meta.url': '"file:///unkernel/"'}, loader: {'.py': 'text', '.sh': 'text', '.gz': 'binary'},
 });
 const wasm = await readFile(pkg + 'dist/unkernel.wasm');
 await writeFile('Unkernel/index.html', `<!doctype html><meta charset=utf-8><script>

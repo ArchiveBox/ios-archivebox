@@ -52,8 +52,11 @@ struct SidebarSummary: View {
                     Image(systemName: "internaldrive").frame(width: 16, alignment: .leading)
                     Text(progress?.collection.map {
                         "\($0.snapshots) snapshots · \(ByteCountFormatter.string(fromByteCount: $0.bytes, countStyle: .file))"
-                    } ?? "Collection size unavailable")
+                    } ?? " ")
                 }
+                // Keep the line's measured height while the first sample loads.
+                .opacity(progress?.collection == nil ? 0 : 1)
+                .accessibilityHidden(progress?.collection == nil)
                 #if os(iOS)
                 phoneConnection
                 #else

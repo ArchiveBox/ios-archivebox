@@ -325,10 +325,13 @@ final class SettingsModel {
         // After a failed discovery the new key may still be awaiting its
         // first verification. Keep it only when retrying this same server.
         let currentKey = usingLocalServer ? tokenText : ""
+        let saved = rememberedServers.first { $0.server.absoluteString == LocalServer.address }
         serverChanged()
         showLocalServer = true
         serverText = LocalServer.installed ? LocalServer.address : ""
-        tokenText = rememberedServers.first { $0.server.absoluteString == serverText }?.token ?? currentKey
+        server_id = saved?.id
+        tokenText = saved?.token ?? currentKey
+        persona = saved?.persona ?? ""
         busy = true
         validation = Task {
             await testServer(localPassword: password)
@@ -411,6 +414,7 @@ final class SettingsModel {
         personasLoaded = false; personaError = nil
         defer { if !Task.isCancelled { busy = false } }
         do {
+            let server: URL
             #if os(iOS)
             if localPassword != nil || usingLocalServer {
                 showLocalServer = true
@@ -422,12 +426,26 @@ final class SettingsModel {
                     self.serverError = message
                 }
                 let key = try await localServer.start(password: localPassword ?? "")
+                server = try ServerAddress.normalize(LocalServer.address)
+                // A switch during first boot cancels validation, not the VM.
+                // Retain its newly issued key without taking over the active
+                // connection or the user's share destinations.
+                if Task.isCancelled, !key.isEmpty {
+                    var registry = try AppEnvironment.store.load()
+                    registry.upsert(ServerConfiguration(server: server, token: key))
+                    try AppEnvironment.store.save(registry)
+                    rememberedServers = registry.servers
+                    return
+                }
                 try Task.checkCancellation()
                 serverText = LocalServer.address
                 if !key.isEmpty { tokenText = key }
+            } else {
+                server = try await client.discoverServer(serverText)
             }
+            #else
+            server = try await client.discoverServer(serverText)
             #endif
-            let server = try await client.discoverServer(serverText)
             try Task.checkCancellation()
             let changed = server.absoluteString != serverText
             serverText = server.absoluteString
@@ -560,9 +578,18 @@ final class SettingsModel {
         registry.upsert(configuration)
         registry.servers.removeAll { $0.id == configuration.id }
         registry.servers.insert(configuration, at: 0)
-        if selects_destination {
+        // Starting the phone's server switches the collection being browsed.
+        // Keep the user's share destinations. upsert selects the first server
+        // automatically when this is a brand new installation.
+        #if os(iOS)
+        if usingLocalServer {
+            registry.active_server_id = configuration.id
+        } else if selects_destination {
             registry.selectDefaultServer(configuration.id)
         }
+        #else
+        if selects_destination { registry.selectDefaultServer(configuration.id) }
+        #endif
         try AppEnvironment.store.save(registry)
         rememberedServers = registry.servers
         server_id = configuration.id
@@ -583,42 +610,44 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 12) {
-                            Label {
-                                Text(model.serverReachable ? "Connected" : "Not connected")
-                            } icon: {
-                                Image(systemName: "circle.fill")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(model.serverReachable ? .green : .red)
+                if !model.busy || model.displayedBaseURL != nil {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                Label {
+                                    Text(model.serverReachable ? "Connected" : "Not connected")
+                                } icon: {
+                                    Image(systemName: "circle.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(model.serverReachable ? .green : .red)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .accessibilityLabel(model.serverReachable ? "Server connected" : "Server not connected")
+                                Spacer(minLength: 8)
+                                if let url = model.displayedBaseURL {
+                                    Button("Copy URL", systemImage: "doc.on.doc") {
+                                        #if os(macOS)
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                                        #else
+                                        UIPasteboard.general.string = url.absoluteString
+                                        #endif
+                                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                                    Button("Open server", systemImage: "arrow.up.right.square") { model.openAdmin(url) }
+                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                }
                             }
-                            .font(.caption.weight(.semibold))
-                            .accessibilityLabel(model.serverReachable ? "Server connected" : "Server not connected")
-                            Spacer(minLength: 8)
+                            // Give addresses the full row: action buttons must not squeeze
+                            // a hostname into fragments on phones or at larger text sizes.
                             if let url = model.displayedBaseURL {
-                                Button("Copy URL", systemImage: "doc.on.doc") {
-                                    #if os(macOS)
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                    #else
-                                    UIPasteboard.general.string = url.absoluteString
-                                    #endif
-                                }.labelStyle(.iconOnly).buttonStyle(.borderless)
-                                Button("Open server", systemImage: "arrow.up.right.square") { model.openAdmin(url) }
-                                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                Text(url.absoluteString)
+                                    .font(.subheadline.monospaced())
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("configuredBaseURL")
+                            } else {
+                                Text("No server configured").foregroundStyle(.secondary)
                             }
-                        }
-                        // Give addresses the full row: action buttons must not squeeze
-                        // a hostname into fragments on phones or at larger text sizes.
-                        if let url = model.displayedBaseURL {
-                            Text(url.absoluteString)
-                                .font(.subheadline.monospaced())
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("configuredBaseURL")
-                        } else {
-                            Text("No server configured").foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -636,9 +665,14 @@ struct SettingsView: View {
                 if #available(iOS 27, *) { LocalServerSection(model: model) }
                 #endif
 
-                if showRemoteFields {
+                // Local setup hides URL entry and discovery, never saved servers.
+                if showRemoteFields || !model.rememberedServers.isEmpty {
                     Section {
                         nearbyServers
+                    }
+                }
+                if showRemoteFields {
+                    Section {
                         TextField("Server URL", text: Binding(get: { model.serverText }, set: {
                             model.serverChanged(); model.serverText = $0; model.scheduleValidation()
                         }), prompt: Text("https://archivebox.example.com"), axis: .vertical)
@@ -795,10 +829,12 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("discovery.inline.heading")
                 Spacer()
-                if nearby.running { ProgressView().controlSize(.small) }
-                Button("Search again", systemImage: "arrow.clockwise") { nearby.start() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .accessibilityIdentifier("discovery.inline.refresh")
+                if showRemoteFields {
+                    if nearby.running { ProgressView().controlSize(.small) }
+                    Button("Search again", systemImage: "arrow.clockwise") { nearby.start() }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .accessibilityIdentifier("discovery.inline.refresh")
+                }
             }
             ForEach(model.rememberedServers) { saved in
                 HStack(spacing: 10) {
@@ -832,7 +868,7 @@ struct SettingsView: View {
             if nearby.results.isEmpty && model.rememberedServers.isEmpty {
                 Text(nearby.running ? "Looking for ArchiveBox servers…" : "No servers found yet. Check that your server is running and Local Network access is allowed.")
                     .font(.caption).foregroundStyle(.secondary)
-            } else if !discovered.isEmpty {
+            } else if showRemoteFields && !discovered.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(discovered) { found in

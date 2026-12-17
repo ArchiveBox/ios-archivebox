@@ -185,7 +185,15 @@ import UIKit
                 routing.authenticatedOrigin = owner.authentication.adminURL
                 NSLog("ArchiveBox page navigation %@: invoking WebKit mounted=%d width=%.0f height=%.0f",
                       diagnosticID, page.window == nil ? 0 : 1, Double(page.frame.width), Double(page.frame.height))
-                let webNavigation = page.load(URLRequest(url: owner.authentication.authenticatedPageURL(url)))
+                var request = URLRequest(url: owner.authentication.authenticatedPageURL(url))
+                #if os(iOS)
+                // WebKit can reissue a GET several times after a network path
+                // change. A deliberate reload always gets a new request ID.
+                if LocalServer.installed, request.url?.absoluteString.hasPrefix(LocalServer.address + "/") == true {
+                    request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
+                }
+                #endif
+                let webNavigation = page.load(request)
                 NSLog("ArchiveBox page navigation %@: WebKit returned handleCreated=%d isLoading=%d",
                       diagnosticID, webNavigation == nil ? 0 : 1, page.isLoading ? 1 : 0)
             }
@@ -368,11 +376,7 @@ struct ServerWebView: View {
         EmbeddedWebView(page: (displayedSession ?? session).page)
             .allowsHitTesting(displayedSession == nil || displayedSession === session)
             .overlay {
-                if url.lastPathComponent != "add" && displayedSession == nil && session.isLoading && session.errorMessage == nil {
-                    ProgressView("Connecting…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.background)
-                } else if let errorMessage = session.errorMessage {
+                if let errorMessage = session.errorMessage {
                     ContentUnavailableView {
                         Label("Couldn’t open \(title)", systemImage: "wifi.exclamationmark")
                     } description: {

@@ -4,6 +4,12 @@ import Network
 import SwiftUI
 import WebKit
 
+private final class ImageDownload: NSObject, URLSessionTaskDelegate {
+    let created: @Sendable (URLSessionTask) -> Void
+    init(created: @escaping @Sendable (URLSessionTask) -> Void) { self.created = created }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) { created(task) }
+}
+
 @MainActor @Observable
 final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let directory = URL.applicationSupportDirectory.appending(path: "ArchiveBox", directoryHint: .isDirectory)
@@ -13,6 +19,9 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     static var address: String { "http://127.0.0.1:\(UserDefaults.standard.integer(forKey: "localServerPort"))" }
     var status: String?
     var running = false
+    private(set) var started = Date()
+    private(set) var download: URLSessionTask?
+    private(set) var progress = 0.0
     private var webView: WKWebView?
     private var listener: NWListener?
     private var sockets: NWListener?
@@ -27,7 +36,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     // The system image can be replaced independently of the user's sparse ext4 disk.
     // Verify before publishing it. A failed download must never become a boot image.
     @concurrent
-    private static func image() async throws -> URL {
+    private static func image(_ delegate: ImageDownload) async throws -> URL {
         let version = "0.9.80rc5-7ce384f4769b"
         let digest = "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8"
         let dir = await directory
@@ -35,7 +44,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         var image = dir.appending(path: version + ".erofs")
         if !FileManager.default.fileExists(atPath: image.path) {
             let source = URL(string: "https://vm.archivebox.io/runtime/artifacts/\(version)/archivebox.erofs")!
-            let (file, response) = try await URLSession.shared.download(from: source)
+            let (file, response) = try await URLSession.shared.download(from: source, delegate: delegate)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
@@ -58,12 +67,19 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     func start(password: String) async throws -> String {
         if running { return "" }
         guard status == nil else { throw ArchiveBoxError.message("ArchiveBox is starting.") }
+        started = Date()
+        progress = 0
         status = "Preparing ArchiveBox…"
         do {
             let fresh = !Self.installed
             guard !fresh || !password.isEmpty else { throw ArchiveBoxError.message("Create an administrator password.") }
-            if fresh { status = "Downloading ArchiveBox…" }
-            let image = try await Self.image()
+            let image = try await Self.image(ImageDownload { [weak self] task in
+                Task { @MainActor in
+                    guard let self, self.status != nil, self.webView == nil else { return }
+                    self.download = task
+                }
+            })
+            download = nil
             try Task.checkCancellation()
             status = "Starting Linux…"
             secret = UUID().uuidString
@@ -124,7 +140,11 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.webView === webView, message.frameInfo.isMainFrame, let data = message.body as? [String: Any] else { return }
         if let error = data["error"] as? String { stop(error) }
-        if let phase = data["status"] as? String { status = phase }
+        if let phase = data["status"] as? String {
+            NSLog("ArchiveBox local startup %@", phase)
+            status = phase
+            progress = data["progress"] as? Double ?? progress
+        }
         if let token = data["token"] as? String, data["ready"] as? Bool == true {
             running = true
             status = nil
@@ -136,6 +156,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     func stop(_ message: String = "ArchiveBox stopped.") {
         let notify = running
         running = false
+        download = nil
         status = nil
         options = [:]
         startup?.resume(throwing: ArchiveBoxError.message(message))
@@ -408,10 +429,8 @@ struct LocalServerSection: View {
 
     var body: some View {
         Section {
-            if model.showLocalServer, let status = model.localServer.status {
-                HStack { ProgressView(); Text(status) }
-            } else if model.showLocalServer && model.busy {
-                HStack { ProgressView(); Text("Connecting to ArchiveBox…") }
+            if model.showLocalServer && (model.localServer.status != nil || (model.usingLocalServer && model.busy)) {
+                LocalServerProgress(local: model.localServer)
             } else if model.showLocalServer && model.localServer.running && model.usingLocalServer && model.verifiedServer != nil {
                 Label("Running on this device", systemImage: "checkmark.circle")
             } else if model.showLocalServer {
@@ -425,7 +444,7 @@ struct LocalServerSection: View {
                     model.startLocalServer(password: password)
                     password = ""
                 }
-                .disabled(model.busy || (!LocalServer.installed && (password.isEmpty || password.contains(where: { $0.isNewline }))))
+                .disabled(!LocalServer.installed && (password.isEmpty || password.contains(where: { $0.isNewline })))
                 .accessibilityIdentifier("startLocalServer")
             } else {
                 Button("Run Server Locally", systemImage: "internaldrive") { model.showLocalServer = true }
@@ -444,5 +463,43 @@ struct LocalServerSection: View {
                 Text("Download ArchiveBox (984 MB) to save pages on this device. Keep the app open while archiving.")
             }
         }
+    }
+}
+
+struct LocalServerProgress: View {
+    let local: LocalServer
+
+    var body: some View {
+        if let task = local.download {
+            // Async downloads hand the temporary file to URLSession, so
+            // observe the transfer itself, including chunked responses.
+            TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                let total = task.countOfBytesExpectedToReceive
+                let fraction = min(1, Double(task.countOfBytesReceived) / Double(total > 0 ? total : 1_032_073_216))
+                progress(task.state == .completed ? "Verifying download…" : "Downloading ArchiveBox…",
+                         value: fraction, download: true)
+            }
+        } else {
+            progress(local.status ?? "Signing in…", value: local.status == nil ? 0.95 : local.progress)
+        }
+    }
+
+    private func progress(_ phase: String, value: Double, download: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(phase)
+                Spacer()
+                if download {
+                    Text(value, format: .percent.precision(.fractionLength(0)))
+                } else {
+                    Text(local.started, style: .timer)
+                }
+            }
+            .monospacedDigit()
+            ProgressView(value: value)
+                .progressViewStyle(.linear)
+                .accessibilityIdentifier("localServerProgress")
+        }
+        .padding(.vertical, 4)
     }
 }

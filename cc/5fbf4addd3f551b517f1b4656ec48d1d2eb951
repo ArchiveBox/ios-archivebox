@@ -1,0 +1,45 @@
+App/AppEnvironment.swift
+  s_8e36546bbe8b4a::t_84f29ba78647a8 4
+App/MainView.swift
+  s_8e36546bbe8b4a::t_0670985a8ab62f 12,117-119
+App/SettingsView.swift
+  s_8e36546bbe8b4a::t_7f5d4e984f4220 12,16-24,29-32,35,517,757
+MacShareExtension/MacShareViewController.swift
+  s_9af69332a83ac1::t_c0f8f050afba91 16
+ShareExtension/ShareModel.swift
+  s_8e36546bbe8b4a::t_534d718723d4e3 9-11,32-52,54-71,73-74,76,94-135,141
+ShareExtension/ShareView.swift
+  s_8e36546bbe8b4a::t_a497baa8a5f9de 6,12,30,57,61,195-225,229
+ShareExtension/ShareViewController.swift
+  s_9af69332a83ac1::t_f743b30706198f 13
+Sources/ArchiveBoxCore/ConfigurationStore.swift
+  s_8e36546bbe8b4a::t_fc3aa7ca61349a 16-17,40-46,51,80
+Tests/ArchiveBoxCoreTests/ServerRegistryTests.swift
+  s_9af69332a83ac1::t_536ca1b26b65c8 53-66
+UITests/ArchiveBoxUITests.swift
+  s_8e36546bbe8b4a::t_0921270f4806da 156-158,174-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc5fbf4addd3f551b517f1b4656ec48d1d2eb951",
+  "prompts": {},
+  "sessions": {
+    "s_8e36546bbe8b4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272eb-850c-7f13-a6c4-6ee8531c7ac4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_9af69332a83ac1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282ec-fe57-7291-958b-c26ec131a581",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

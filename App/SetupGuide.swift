@@ -105,9 +105,9 @@ struct SetupGuide: View {
             Text("Your **server** is the device that downloads web pages and stores your archive.")
             VStack(alignment: .leading, spacing: 8) {
                 Label("On and plugged in most of the time", systemImage: "powerplug")
-                Label("Over 2 GB of available RAM, ideally over 4 GB", systemImage: "memorychip")
+                Label(">2 GB RAM (ideally >4 GB) · >50 GB free storage", systemImage: "memorychip")
             }
-            .font(.subheadline)
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 4)

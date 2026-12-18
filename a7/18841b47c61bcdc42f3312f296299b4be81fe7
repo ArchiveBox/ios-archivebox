@@ -1,0 +1,21 @@
+.github/workflows/release.yml
+  s_8e9723319aa27b::t_2611ead055c7aa 21-22,26
+iOSLocalServer/setup.sh
+  s_8e9723319aa27b::t_7bce6801ecb7b1 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a718841b47c61bcdc42f3312f296299b4be81fe7",
+  "prompts": {},
+  "sessions": {
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

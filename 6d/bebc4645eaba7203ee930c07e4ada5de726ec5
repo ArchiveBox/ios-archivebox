@@ -1,0 +1,37 @@
+.github/workflows/release.yml
+  s_8e9723319aa27b::t_36fc59906743bd 6-8,43-50,52,55,71-73,90,95,124,165,170
+App/MainView.swift
+  s_8e9723319aa27b::t_710eaefda62774 113-115
+App/SettingsView.swift
+  s_8e9723319aa27b::t_243ce8e2f82915 321,501-509,511
+ServerApp/server-image.py
+  s_8e9723319aa27b::t_9587f02ec1deec 14,16-19
+iOSLocalServer/LocalServer.swift
+  s_8e9723319aa27b::t_6292d19aa9c71f 17-28,51-52,68-69,75,97,117-120,148,194-207,536-537,547,550
+iOSLocalServer/core-image.json
+  s_8e9723319aa27b::t_b7ebe5a7ec240d 1-6
+iOSLocalServer/prepare.mjs
+  s_8e9723319aa27b::t_e09b2d45b3cbe1 17-19,21,50
+iOSLocalServer/server.py
+  s_8e9723319aa27b::t_f322d46f89e697 69-70,74-79,92-98,128-136
+iOSLocalServer/snapshot.mjs
+  s_8e9723319aa27b::t_ee8ff9b136c21c 4,12,23
+scripts/sync-unkernel-image.sh
+  s_8e9723319aa27b::t_3f335ce3a691a3 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6dbebc4645eaba7203ee930c07e4ada5de726ec5",
+  "prompts": {},
+  "sessions": {
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

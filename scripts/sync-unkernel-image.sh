@@ -12,66 +12,60 @@ dev_digest() {
         jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest'
 }
 
-# Only a promotion notification promises a pending build. Pushes and the
-# scheduled reconciliation can use the latest guest already available.
+# A push can release the app even when the pin hasn't changed. Resolve :dev
+# before the no-op check, and follow it if it moves during verification.
+previous=$(cat "$pin")
 while true; do
-    plan=$(curl -fsSL "$runtime/startup-ranges.json")
-    version=$(jq -er .version <<<"$plan")
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?-[0-9a-f]{12}$ ]]
-    if [[ -z "$expected" || "${version##*-}" == "${expected:7:12}" ]]; then
-        break
-    fi
     promoted=$(dev_digest)
-    if [[ "$promoted" != "$expected" ]]; then
+    [[ "$promoted" =~ ^sha256:[0-9a-f]{64}$ ]]
+    if [[ -n "$expected" && "$promoted" != "$expected" ]]; then
         echo "Superseded by $promoted"
         exit 0
     fi
-    echo "Waiting for Unkernel to serve $expected (currently $version)"
-    sleep 30
+    plan=$(curl -fsSL "$runtime/startup-ranges.json")
+    version=$(jq -er .version <<<"$plan")
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?-[0-9a-f]{12}$ ]]
+    if [[ "${version##*-}" != "${promoted:7:12}" ]]; then
+        echo "Waiting for Unkernel to serve $promoted (currently $version)"
+        # Scheduled checks have no pending release and must yield the queue.
+        if [[ -z "$expected" && "${GITHUB_EVENT_NAME:-}" != push ]]; then exit 0; fi
+        sleep 30
+        continue
+    fi
+    if [[ "$version" == "$(jq -er .version <<<"$previous")" ]]; then
+        echo "Already using ArchiveBox $version"
+        exit 0
+    fi
+
+    # Only trust hashes from the published OCI bundle. A web server response
+    # alone must never select executable content for the signed app.
+    source=$(curl -fsSL "$runtime/artifacts/$version/version.json" | jq -er .image)
+    [[ "$source" == "archivebox/archivebox:dev@$promoted" ]]
+    digest=${promoted#sha256:}
+    # Release the extracted disk before checking for another promotion.
+    (
+        work=$(mktemp -d)
+        container=$(docker create --platform linux/amd64 "ghcr.io/archivebox/archivebox-unkernel:live-$digest" /bin/true)
+        trap 'docker rm "$container" >/dev/null; rm -rf "$work"' EXIT
+        docker cp "$container:/guest" "$work/guest"
+        cd "$work/guest"
+        jq -e --arg source "$source" --arg version "${version%-*}" '.image == $source and .version == $version' version.json >/dev/null
+        size=$(wc -c < archivebox.erofs)
+        jq -e --argjson size "$size" '.imageSize == $size' <<<"$plan" >/dev/null
+        image_sha=$(sha256sum archivebox.erofs | cut -d' ' -f1)
+        index_sha=$(sha256sum archivebox-index.sqlite3.gz | cut -d' ' -f1)
+        cd - >/dev/null
+        jq -n --arg version "$version" --argjson imageSize "$size" --arg digest "$image_sha" --arg indexDigest "$index_sha" \
+            '{version:$version, imageSize:$imageSize, digest:$digest, indexDigest:$indexDigest}' > "$pin"
+    )
+
+    node iOSLocalServer/prepare.mjs
+    published=$(curl -fsSL "$runtime/startup-ranges.json" | jq -er .version)
+    current=$(dev_digest)
+    if [[ "$current" == "$promoted" && "$published" == "$version" ]]; then break; fi
+    echo "Superseded while preparing $version"
+    printf '%s\n' "$previous" > "$pin"
 done
-if [[ "$version" == "$(jq -er .version "$pin")" ]]; then
-    echo "Already using ArchiveBox $version"
-    exit 0
-fi
-
-# Only trust hashes from ArchiveBox's published OCI bundle. A web server
-# response alone must never select executable content for the signed app.
-source=$(curl -fsSL "$runtime/artifacts/$version/version.json" | jq -er .image)
-[[ "$source" =~ ^archivebox/archivebox:dev@sha256:([0-9a-f]{64})$ ]]
-digest=${BASH_REMATCH[1]}
-[[ "${version##*-}" == "${digest:0:12}" ]]
-# Ignore an older deployment while Live is catching up to the promoted tag.
-promoted=$(dev_digest)
-if [[ -n "$expected" && "$promoted" != "$expected" ]]; then
-    echo "Superseded by $promoted"
-    exit 0
-fi
-if [[ "$promoted" != "sha256:$digest" ]]; then
-    echo "Waiting for the Unkernel image for $promoted"
-    exit 0
-fi
-work=$(mktemp -d)
-container=$(docker create --platform linux/amd64 "ghcr.io/archivebox/archivebox-unkernel:live-$digest" /bin/true)
-trap 'docker rm "$container" >/dev/null; rm -rf "$work"' EXIT
-docker cp "$container:/guest" "$work/guest"
-cd "$work/guest"
-jq -e --arg source "$source" --arg version "${version%-*}" '.image == $source and .version == $version' version.json
-size=$(wc -c < archivebox.erofs)
-jq -e --argjson size "$size" '.imageSize == $size' <<<"$plan"
-image_sha=$(sha256sum archivebox.erofs | cut -d' ' -f1)
-index_sha=$(sha256sum archivebox-index.sqlite3.gz | cut -d' ' -f1)
-cd - >/dev/null
-jq -n --arg version "$version" --argjson imageSize "$size" --arg digest "$image_sha" --arg indexDigest "$index_sha" \
-    '{version:$version, imageSize:$imageSize, digest:$digest, indexDigest:$indexDigest}' > "$pin"
-
-# Build against the actual download URLs before reserving an app version.
-node iOSLocalServer/prepare.mjs
-promoted=$(dev_digest)
-published=$(curl -fsSL "$runtime/startup-ranges.json" | jq -er .version)
-if [[ "$promoted" != "sha256:$digest" || "$published" != "$version" ]]; then
-    echo "Superseded by a newer Unkernel image"
-    exit 0
-fi
 git config user.name 'ArchiveBox Release Bot'
 git config user.email 'release-bot@archivebox.io'
 git add "$pin"

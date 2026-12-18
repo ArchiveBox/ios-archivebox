@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     # A promotion starts the 25-minute guest build and this workflow together.
     # Allow one host update interval before the usual ten minutes of preparation.
-    timeout-minutes: ${{ inputs.archivebox_dev_digest && 40 || 10 }}
+    timeout-minutes: ${{ (inputs.archivebox_dev_digest || github.event_name == 'push') && 40 || 10 }}
     outputs:
       ready: ${{ steps.version.outputs.ready }}
       version: ${{ steps.version.outputs.version }}

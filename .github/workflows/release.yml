@@ -8,6 +8,10 @@ on:
     - cron: '8,23,38,53 * * * *'
   workflow_dispatch:
     inputs:
+      archivebox_dev_digest:
+        description: Promoted linux/arm64 digest of archivebox:dev for iOS
+        required: false
+        type: string
       publish_testflight:
         description: Upload iOS/macOS builds to TestFlight and submit beta review
         type: boolean
@@ -28,7 +32,9 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A promotion starts the 25-minute guest build and this workflow together.
+    # Allow one host update interval before the usual ten minutes of preparation.
+    timeout-minutes: ${{ inputs.archivebox_dev_digest && 40 || 10 }}
     outputs:
       ready: ${{ steps.version.outputs.ready }}
       version: ${{ steps.version.outputs.version }}
@@ -37,25 +43,29 @@ jobs:
       client_changed: ${{ steps.scope.outputs.client_changed }}
     env:
       GH_TOKEN: ${{ github.token }}
+      UNKERNEL_ONLY: ${{ github.event_name == 'schedule' || inputs.archivebox_dev_digest != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Queued notifications must see the pin written by an earlier run.
+          ref: ${{ env.UNKERNEL_ONLY == 'true' && 'main' || github.sha }}
       - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-node@v4
-        if: github.event_name == 'schedule'
         with:
           node-version: 24
-      - name: Check the published iOS Unkernel image
-        if: github.event_name == 'schedule'
-        id: unkernel
-        run: bash scripts/sync-unkernel-image.sh
       - name: Resolve latest published stable ArchiveBox image
-        if: github.event_name != 'schedule'
+        if: env.UNKERNEL_ONLY != 'true'
         run: uv run --no-project python ServerApp/server-image.py resolve --stable
       - name: Record the verified image as app source
-        if: github.event_name != 'schedule'
+        if: env.UNKERNEL_ONLY != 'true'
         run: node scripts/sync-server-image.mjs
+      - name: Check the published iOS Unkernel image
+        if: env.UNKERNEL_ONLY == 'true' || github.event_name == 'push'
+        id: unkernel
+        env:
+          ARCHIVEBOX_DEV_DIGEST: ${{ inputs.archivebox_dev_digest }}
+        run: bash scripts/sync-unkernel-image.sh
       - name: Select pinned ArchiveBox image version
         id: image
         run: |
@@ -70,7 +80,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           ARCHIVEBOX_VERSION: ${{ inputs.archivebox_version }}
         run: |
-          if test "$EVENT_NAME" = schedule; then
+          if test "$UNKERNEL_ONLY" = true || test "${{ steps.unkernel.outputs.changed }}" = true; then
             echo 'client_changed=true' >> "$GITHUB_OUTPUT"
           elif test "$EVENT_NAME" = workflow_dispatch; then
             if test -n "$ARCHIVEBOX_VERSION"; then
@@ -89,12 +99,12 @@ jobs:
             fi
           fi
       - name: Reserve version for this main commit
-        if: github.event_name != 'schedule' || steps.unkernel.outputs.changed == 'true'
+        if: env.UNKERNEL_ONLY != 'true' || steps.unkernel.outputs.changed == 'true'
         id: version
         run: node scripts/release.mjs prepare
   release:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true' && github.event_name != 'schedule'
+    if: needs.prepare.outputs.ready == 'true' && github.event_name != 'schedule' && !inputs.archivebox_dev_digest
     runs-on: xcode-27
     environment: testflight
     timeout-minutes: 120
@@ -164,11 +174,11 @@ jobs:
         run: node scripts/release.mjs publish
   testflight:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.client_changed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_testflight)
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.client_changed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_testflight || inputs.archivebox_dev_digest != '')
     uses: ./.github/workflows/testflight.yml
     secrets: inherit
     with:
       publish_testflight: true
-      platform: ${{ github.event_name == 'schedule' && 'iOS' || 'both' }}
+      platform: ${{ (github.event_name == 'schedule' || inputs.archivebox_dev_digest != '') && 'iOS' || 'both' }}
       version: ${{ needs.prepare.outputs.version }}
       ref: ${{ needs.prepare.outputs.sha }}

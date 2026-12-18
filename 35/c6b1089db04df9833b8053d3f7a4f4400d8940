@@ -1,0 +1,21 @@
+scripts/sync-unkernel-image.sh
+  s_8e9723319aa27b::t_b62142e038a0b4 8-31,44-48,69-71
+.github/workflows/release.yml
+  s_8e9723319aa27b::t_42ea3df7b5cd24 11-14,35-37,46,51-52,58,61,63-68,83,102,107,177,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35c6b1089db04df9833b8053d3f7a4f4400d8940",
+  "prompts": {},
+  "sessions": {
+    "s_8e9723319aa27b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283da-78b1-7863-844e-27ac17d43f50",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

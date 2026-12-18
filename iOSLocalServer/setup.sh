@@ -10,10 +10,8 @@ export SERVER_SECURITY_MODE=safe-onedomain-nojsreplay WEB_CONCURRENCY=1
 export SEARCH_BACKEND_ENGINE=ripgrep SEARCH_BACKEND_SONIC_ENABLED=False
 export CHROME_PAGE_READY_TIMEOUT_MS=30000
 
-# On a single virtual CPU, a second Chromium often fails to start before
-# the crawl deadline. Save the original page, its assets and searchable text
-# by default. An explicit plugin selection still belongs to the crawl.
-export PLUGINS=wget,htmltotext
+# Leave plugin selection to ArchiveBox and the active persona. The server
+# records any process-wide PLUGINS override on every new crawl.
 export DATA_DIR="$PWD" MALLOC_ARENA_MAX=2
 if [ "${2:-}" = runner ]; then
     # Favor interactive requests over the runner on the single guest CPU.

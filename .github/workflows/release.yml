@@ -18,10 +18,12 @@ on:
         type: string
 permissions:
   contents: write
-# Reserve versions and publish in order. New pushes can supersede queued candidates.
+# A scheduled no-op must never evict a pending client release. The release
+# script still rejects superseded main commits before reserving a version.
 concurrency:
   group: release-apps-main
   cancel-in-progress: false
+  queue: max
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'

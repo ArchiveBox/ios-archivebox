@@ -13,9 +13,13 @@ export CHROME_PAGE_READY_TIMEOUT_MS=30000
 # Leave plugin selection to ArchiveBox and the active persona. The server
 # records any process-wide PLUGINS override on every new crawl.
 export DATA_DIR="$PWD" MALLOC_ARENA_MAX=2
+# The WebKit guest has a single virtual CPU and no hardware graphics
+# device. Use the same software raster settings as the Windows guest.
+export CHROME_ARGS_EXTRA='["--disable-gpu","--num-raster-threads=1"]'
+export NODE_COMPILE_CACHE="$TMP_DIR/node-compile-cache"
 if [ "${2:-}" = runner ]; then
-    # Favor interactive requests over the runner on the single guest CPU.
-    exec nice -n 15 archivebox run --daemon >>logs/worker_runner.log 2>&1
+    # Chromium inherits the runner priority, including during its startup deadline.
+    exec archivebox run --daemon >>logs/worker_runner.log 2>&1
 fi
 test "$1" = --prepare
 stty -echo -onlcr

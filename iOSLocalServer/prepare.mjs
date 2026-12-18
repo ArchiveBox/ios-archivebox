@@ -14,9 +14,11 @@ for (const file of ['LICENSE', 'LICENSE-MIT', 'THIRD-PARTY.md']) {
 }
 // Reuse Live's empty, migrated database for this exact EROFS version.
 // Strip the public demo login before the template ever enters the bundle.
-const response = await fetch('https://vm.archivebox.io/runtime/artifacts/0.9.80rc5-7ce384f4769b/archivebox-index.sqlite3.gz');
+const {version, indexDigest} = JSON.parse(await readFile('core-image.json', 'utf8'));
+const response = await fetch(`https://vm.archivebox.io/runtime/artifacts/${version}/archivebox-index.sqlite3.gz`);
+if (!response.ok) throw Error(`ArchiveBox index download failed: ${response.status}`);
 const source = Buffer.from(await response.arrayBuffer());
-if (createHash('sha256').update(source).digest('hex') !== '3e121b7720c7e22da327efc6ebd49216818f9c478e5769670d27c976f8993a4a') {
+if (createHash('sha256').update(source).digest('hex') !== indexDigest) {
     throw Error('ArchiveBox index checksum mismatch');
 }
 const index = 'node_modules/index.sqlite3';
@@ -45,6 +47,7 @@ const {outputFiles: [worker]} = await require('esbuild').build({
     entryPoints: ['kernel.js'], platform: 'browser', bundle: true, write: false,
     define: {'import.meta.url': '"file:///unkernel/"'}, loader: {'.py': 'text', '.sh': 'text', '.gz': 'binary'},
 });
+await copyFile('core-image.json', 'Unkernel/core-image.json');
 const wasm = await readFile(pkg + 'dist/unkernel.wasm');
 await writeFile('Unkernel/index.html', `<!doctype html><meta charset=utf-8><script>
 const report = message => window.webkit.messageHandlers.server.postMessage(message);

@@ -14,8 +14,18 @@ private final class ImageDownload: NSObject, URLSessionTaskDelegate {
 final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let directory = URL.applicationSupportDirectory.appending(path: "ArchiveBox", directoryHint: .isDirectory)
     static let disk = directory.appending(path: "archivebox.img")
-    nonisolated private static let digest = "c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8"
-    nonisolated static let imageSize = 1_032_073_216
+    // The snapshot builder and the app must open exactly the same EROFS
+    // image. Its digest identifies the disk to Unkernel on every restore.
+    nonisolated struct Image: Decodable {
+        let version: String
+        let imageSize: Int
+        let digest: String
+    }
+    static let bundledImage: Image? = {
+        guard let url = Bundle.main.url(forResource: "core-image", withExtension: "json", subdirectory: "Unkernel"),
+              let bytes = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Image.self, from: bytes)
+    }()
     static let diskSize = 8 * 1024 * 1024 * 1024
     static var installed: Bool { FileManager.default.fileExists(atPath: disk.path) }
     static var address: String { "http://127.0.0.1:\(UserDefaults.standard.integer(forKey: "localServerPort"))" }
@@ -38,8 +48,8 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     // The system image can be replaced independently of the user's sparse ext4 disk.
     // Verify before publishing it. A failed download must never become a boot image.
     @concurrent
-    private static func image(_ delegate: ImageDownload) async throws -> URL {
-        let version = "0.9.80rc5-7ce384f4769b"
+    private static func image(_ pin: Image, _ delegate: ImageDownload) async throws -> URL {
+        let version = pin.version
         let dir = await directory
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var image = dir.appending(path: version + ".erofs")
@@ -55,14 +65,14 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for index in 0..<parts {
                     group.addTask {
-                        let start = index * Self.imageSize / parts
-                        let end = (index + 1) * Self.imageSize / parts - 1
+                        let start = index * pin.imageSize / parts
+                        let end = (index + 1) * pin.imageSize / parts - 1
                         var request = URLRequest(url: source)
                         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
                         let (part, response) = try await URLSession.shared.download(for: request, delegate: delegate)
                         defer { try? FileManager.default.removeItem(at: part) }
                         guard let http = response as? HTTPURLResponse, http.statusCode == 206,
-                              http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(Self.imageSize)"
+                              http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(pin.imageSize)"
                         else { throw URLError(.badServerResponse) }
                         try FileManager.default.moveItem(at: part, to: staging.appending(path: String(index)))
                     }
@@ -84,7 +94,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
                 }
                 try FileManager.default.removeItem(at: part)
             }
-            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == Self.digest else {
+            guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == pin.digest else {
                 throw ArchiveBoxError.message("Couldn’t verify the ArchiveBox download.")
             }
             try FileManager.default.moveItem(at: file, to: image)
@@ -104,7 +114,10 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         do {
             let fresh = !Self.installed
             guard !fresh || !password.isEmpty else { throw ArchiveBoxError.message("Create an administrator password.") }
-            let image = try await Self.image(ImageDownload { [weak self] task in
+            guard let pin = Self.bundledImage, pin.imageSize > 0 else {
+                throw ArchiveBoxError.message("Missing Unkernel runtime.")
+            }
+            let image = try await Self.image(pin, ImageDownload { [weak self] task in
                 Task { @MainActor in
                     guard let self, self.status != nil, self.webView == nil else { return }
                     self.downloads.append(task)
@@ -132,7 +145,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             options = ["origin": Self.address, "password": password, "secret": secret,
                        "endpoint": "ws://127.0.0.1:\(wsPort)/", "fresh": fresh,
                        "imageSize": try image.resourceValues(forKeys: [.fileSizeKey]).fileSize!,
-                       "diskSize": Self.diskSize, "identity": Self.digest]
+                       "diskSize": Self.diskSize, "identity": pin.digest]
             let config = WKWebViewConfiguration()
             // The worker serves the visible native app from an offscreen page.
             config.preferences.inactiveSchedulingPolicy = .none
@@ -178,6 +191,20 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         }
         if let token = data["token"] as? String, data["ready"] as? Bool == true {
             running = true
+            // Each dev image is about 1 GB. Retire only prior downloadable
+            // system images after the replacement passes its health check.
+            // The user's writable archivebox.img is independent of these.
+            if let current = Self.bundledImage?.version {
+                let directory = Self.directory
+                Task.detached(priority: .utility) {
+                    for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])) ?? [] {
+                        guard file.lastPathComponent != current + ".erofs",
+                              file.lastPathComponent.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?-[a-f0-9]{12}\.erofs/) != nil,
+                              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
+            }
             status = nil
             startup?.resume(returning: token)
             startup = nil
@@ -506,8 +533,8 @@ struct LocalServerSection: View {
         } header: {
             if model.showLocalServer { Text("Run Server Locally") }
         } footer: {
-            if model.showLocalServer && !model.busy && model.localServer.status == nil && !LocalServer.installed {
-                Text("Download ArchiveBox (984 MB) to save pages on this device. Keep the app open while archiving.")
+            if model.showLocalServer && !model.busy && model.localServer.status == nil && !LocalServer.installed, let pin = LocalServer.bundledImage {
+                Text("Download ArchiveBox (\(ByteCountFormatter.string(fromByteCount: Int64(pin.imageSize), countStyle: .file))) to save pages on this device. Keep the app open while archiving.")
             }
         }
     }
@@ -517,10 +544,10 @@ struct LocalServerProgress: View {
     let local: LocalServer
 
     var body: some View {
-        if !local.downloads.isEmpty {
+        if !local.downloads.isEmpty, let pin = LocalServer.bundledImage {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
                 let received = local.downloads.reduce(Int64(0)) { $0 + $1.countOfBytesReceived }
-                let fraction = min(1, Double(received) / Double(LocalServer.imageSize))
+                let fraction = min(1, Double(received) / Double(pin.imageSize))
                 progress(fraction == 1 ? "Verifying download…" : "Downloading ArchiveBox…",
                          value: fraction, download: true)
             }

@@ -66,8 +66,16 @@ def preload():
     # the entire capture event schema before it can show the active crawls.
     import abx_dl.events
     import archivebox.progressmonitor.collection
+    from django.conf import settings
+    from django.utils.module_loading import import_string
     from django.template.loader import get_template
     from django.urls import resolve, reverse
+
+    # Middleware imports compile crawler patterns on the first ASGI startup.
+    # Resolve the classes here, but instantiate them only after loading the
+    # device's settings, session cookie names and signing key.
+    for middleware in settings.MIDDLEWARE:
+        import_string(middleware)
 
     # This app owns the pinned server. Check its live URL table instead
     # of generating and transferring the entire OpenAPI document.
@@ -79,6 +87,13 @@ def preload():
     reverse("admin:core_snapshot_changelist")
     for name in ("admin/base.html", "admin/change_list.html", "admin/core/snapshot/change_list.html", "add.html"):
         get_template(name)
+
+
+def refresh_collection(user, **kwargs):
+    # The in-memory totals start cold. Start the normal owner-scoped background
+    # count at login, otherwise the first poll has to wait a whole poll interval.
+    from archivebox.progressmonitor.collection import collection_summary
+    collection_summary(user)
 
 
 def personalize():
@@ -110,6 +125,15 @@ def personalize():
     CONSTANTS.MACHINE_ID = paths.get_machine_id()
     CONSTANTS.COLLECTION_ID = paths._get_collection_id(force_create=bool(password))
     CONSTANTS_CONFIG.update(MACHINE_ID=CONSTANTS.MACHINE_ID, COLLECTION_ID=CONSTANTS.COLLECTION_ID)
+    # The server has one HTTP worker. Share totals between its request and
+    # refresh threads without persisting the refresh lock across VM kills.
+    # An interrupted file-cache write can otherwise break every progress poll.
+    from django.contrib.auth.signals import user_logged_in
+    settings.CACHES["progress"] = {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "progress",
+    }
+    user_logged_in.connect(refresh_collection)
     settings.SESSION_COOKIE_NAME = f"archivebox_sessionid_{CONSTANTS.COLLECTION_ID}"
     settings.CSRF_COOKIE_NAME = f"archivebox_csrftoken_{CONSTANTS.COLLECTION_ID}"
     # The build has no listener. Replace the host-only URL inferred from

@@ -11,9 +11,12 @@ import urllib.request
 
 def get(url, token=None):
     headers = {"Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json"}
+    request = urllib.request.Request(url, headers=headers)
     if token:
-        headers["Authorization"] = "Bearer " + token
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
+        # Blob downloads redirect to signed storage URLs. Only the registry
+        # should receive the bearer token, never the redirect destination.
+        request.add_unredirected_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response), response.headers
 
 

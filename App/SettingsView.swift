@@ -318,6 +318,7 @@ final class SettingsModel {
 
     #if os(iOS)
     let localServer = LocalServer()
+    @ObservationIgnored weak var localBrowser: BrowserAuthentication?
     var showLocalServer = false
     var usingLocalServer: Bool { LocalServer.installed && serverText == LocalServer.address }
 
@@ -497,7 +498,17 @@ final class SettingsModel {
             rejectedSavedKey = nil; recoveryServer = nil
             // Key validation alone does not prove that embedded pages can sign in.
             // Check the session endpoint before publishing a usable connection.
+            #if os(iOS)
+            // The local guest runs one CPU. Keep the verified session in the
+            // sidebar's ephemeral cookie store so it can reuse this login.
+            if usingLocalServer, let localBrowser {
+                try await localBrowser.authenticate(server: server, token: token, force: true)
+            } else {
+                _ = try await client.browserSession(server: server, token: token)
+            }
+            #else
             _ = try await client.browserSession(server: server, token: token)
+            #endif
             try Task.checkCancellation()
             verifiedToken = token
             tokenMessage = "API key verified."

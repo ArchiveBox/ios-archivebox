@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
     paths-ignore: ['.github/pages/**', 'README.md', 'docs/screenshots/**', 'docs/site/**', '.github/workflows/pages.yml']
+  schedule:
+    # Follow the Unkernel guest once the promoted :dev image is downloadable.
+    - cron: '8,23,38,53 * * * *'
   workflow_dispatch:
     inputs:
       publish_testflight:
@@ -37,9 +40,19 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'schedule'
+        with:
+          node-version: 24
+      - name: Check the published iOS Unkernel image
+        if: github.event_name == 'schedule'
+        id: unkernel
+        run: bash scripts/sync-unkernel-image.sh
       - name: Resolve latest published stable ArchiveBox image
+        if: github.event_name != 'schedule'
         run: uv run --no-project python ServerApp/server-image.py resolve --stable
       - name: Record the verified image as app source
+        if: github.event_name != 'schedule'
         run: node scripts/sync-server-image.mjs
       - name: Select pinned ArchiveBox image version
         id: image
@@ -55,7 +68,9 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           ARCHIVEBOX_VERSION: ${{ inputs.archivebox_version }}
         run: |
-          if test "$EVENT_NAME" = workflow_dispatch; then
+          if test "$EVENT_NAME" = schedule; then
+            echo 'client_changed=true' >> "$GITHUB_OUTPUT"
+          elif test "$EVENT_NAME" = workflow_dispatch; then
             if test -n "$ARCHIVEBOX_VERSION"; then
               echo 'client_changed=false' >> "$GITHUB_OUTPUT"
             else
@@ -72,11 +87,12 @@ jobs:
             fi
           fi
       - name: Reserve version for this main commit
+        if: github.event_name != 'schedule' || steps.unkernel.outputs.changed == 'true'
         id: version
         run: node scripts/release.mjs prepare
   release:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true'
+    if: needs.prepare.outputs.ready == 'true' && github.event_name != 'schedule'
     runs-on: xcode-27
     environment: testflight
     timeout-minutes: 120
@@ -105,7 +121,7 @@ jobs:
       - name: Verify immutable image lock
         if: needs.prepare.outputs.image_version != ''
         run: |
-          node -e 'const fs=require("fs"); const a=require("./ServerApp/core-image.json"); const b=JSON.parse(fs.readFileSync("ServerApp/payload/resolved-image.json")); for(const key of ["version","digest","revision"]) if(a[key]!==b[key]) throw Error(`Bundled image ${key} differs from the release lock`)'
+          node -e 'const fs=require("fs"); const a=require("./ServerApp/core-image.json"); const b=JSON.parse(fs.readFileSync("ServerApp/payload/resolved-image.json")); for(const key of ["version","digest","revision"]) if(a[key]!==b[key]) throw Error("Bundled image " + key + " differs from the release lock")'
       - uses: actions/cache/restore@v4
         id: payload
         with:
@@ -146,11 +162,11 @@ jobs:
         run: node scripts/release.mjs publish
   testflight:
     needs: prepare
-    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.client_changed == 'true' && (github.event_name == 'push' || inputs.publish_testflight)
+    if: needs.prepare.outputs.ready == 'true' && needs.prepare.outputs.client_changed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish_testflight)
     uses: ./.github/workflows/testflight.yml
     secrets: inherit
     with:
       publish_testflight: true
-      platform: both
+      platform: ${{ github.event_name == 'schedule' && 'iOS' || 'both' }}
       version: ${{ needs.prepare.outputs.version }}
       ref: ${{ needs.prepare.outputs.sha }}

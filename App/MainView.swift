@@ -110,6 +110,9 @@ struct MainView: View {
         }
         .task {
             guard !didChooseLaunchScreen else { return }
+            #if os(iOS)
+            settings.localBrowser = pages.authentication
+            #endif
             settings.load()
             ArchiveBoxShortcuts.updateAppShortcutParameters()
             ArchiveSystemIndex.connectionChanged()

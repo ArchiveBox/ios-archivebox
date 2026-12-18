@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createReadStream, existsSync, truncateSync} from 'node:fs';
-import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
@@ -9,8 +9,7 @@ import {BaseDisk, bundledBoot, CowDisk, F_FLUSH, ZeroBase, createImageFromKwspar
     encodeSnapshot, FileBase, FileDisk, loadKernelModule, readKwsparse} from 'unkernel/node';
 
 process.chdir(import.meta.dirname);
-const version = '0.9.80rc5-7ce384f4769b';
-const digest = 'c43b6cc2e79bf0c42de968040672c389170bb4f60a3f28e68e8550134eb991e8';
+const {version, digest, imageSize} = JSON.parse(await readFile('core-image.json', 'utf8'));
 const cache = join(homedir(), 'Library/Caches/ArchiveBox');
 await mkdir(cache, {recursive: true});
 const image = join(cache, version + '.erofs');
@@ -21,7 +20,7 @@ if (!existsSync(image)) {
 const hash = createHash('sha256');
 const source = existsSync(image) ? image : image + '.partial';
 for await (const chunk of createReadStream(source)) hash.update(chunk);
-if (hash.digest('hex') !== digest) throw Error('ArchiveBox image checksum mismatch');
+if ((await stat(source)).size !== imageSize || hash.digest('hex') !== digest) throw Error('ArchiveBox image checksum mismatch');
 if (source !== image) await rename(source, image);
 const base = new FileBase(image);
 base.identity = digest;

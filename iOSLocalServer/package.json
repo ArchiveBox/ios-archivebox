@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "unkernel": "0.3.0-261202-b033dc7",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "unkernel": "0.3.0-261211-8c60aa6"
   }
 }

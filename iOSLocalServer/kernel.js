@@ -229,12 +229,16 @@ async function boot(options) {
     status('Opening the data disk…');
     const {attach, ...storage} = await disks(options);
     vm = await createKernel({
-        kernel, cpus: 1, memoryMiB: 1536, net, ...storage,
+        kernel, cpus: 1, net, ...storage,
         mounts: {'/mnt/archivebox': {fs: {'server.py': new TextEncoder().encode(server), 'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
     });
     vm.exited.then(() => fail('Linux stopped.'));
     status('Opening the collection…');
     const process = await vm.attach(storage.restore.ttys[0], {replay:false});
+    // The kernel copied the snapshot into its own WebAssembly.Memory. Release
+    // the full-size decode buffer now, before Chromium starts. The SDK can
+    // retain the restore options for the lifetime of the VM.
+    if (storage.restore.memory.buffer instanceof ArrayBuffer) storage.restore.memory.buffer.transfer(0);
     storage.restore = null;
     attach();
     const seed = crypto.getRandomValues(new Uint8Array(32)).toHex();

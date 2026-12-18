@@ -108,6 +108,17 @@ struct MainView: View {
                 mainNavigation(visibility: visibility)
             }
         }
+        #if os(iOS)
+        .background {
+            if let page = settings.localServer.webView {
+                LocalServerPage(page: page)
+                    .id(ObjectIdentifier(page))
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        #endif
         .task {
             guard !didChooseLaunchScreen else { return }
             #if os(iOS)

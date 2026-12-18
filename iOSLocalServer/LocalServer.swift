@@ -34,7 +34,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     private(set) var started = Date()
     private(set) var downloads: [URLSessionTask] = []
     private(set) var progress = 0.0
-    private var webView: WKWebView?
+    private(set) var webView: WKWebView?
     private var listener: NWListener?
     private var sockets: NWListener?
     @ObservationIgnored private var connections: [ObjectIdentifier: NWConnection] = [:]
@@ -147,11 +147,13 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
                        "imageSize": try image.resourceValues(forKeys: [.fileSizeKey]).fileSize!,
                        "diskSize": Self.diskSize, "identity": pin.digest]
             let config = WKWebViewConfiguration()
-            // The worker serves the visible native app from an offscreen page.
+            // Keep the worker scheduled when a sheet covers the main view.
             config.preferences.inactiveSchedulingPolicy = .none
             config.websiteDataStore = .nonPersistent()
             config.userContentController.add(self, name: "server")
             let page = WKWebView(frame: .zero, configuration: config)
+            page.isOpaque = false
+            page.backgroundColor = .clear
             webView = page
             page.navigationDelegate = self
             guard let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Unkernel") else {
@@ -495,6 +497,14 @@ private extension NWConnection {
             try await group.next()
         }
     }
+}
+
+// WebKit can suspend a detached page even while the app is foregrounded.
+// Keep the worker's blank document in the same scene as the local client.
+struct LocalServerPage: UIViewRepresentable {
+    let page: WKWebView
+    func makeUIView(context: Context) -> WKWebView { page }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
 struct LocalServerSection: View {

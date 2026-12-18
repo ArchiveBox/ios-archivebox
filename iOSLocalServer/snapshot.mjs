@@ -62,7 +62,10 @@ empty.base.identity = 'empty';
 empty.flags = F_FLUSH;
 const fs = {'server.py':await readFile('server.py'), 'setup.sh':await readFile('setup.sh'),
     'index.sqlite3.gz':await readFile('node_modules/index.sqlite3.gz')};
-const vm = await createKernel({kernel, cpus:1, memoryMiB:1536, net:directBackend(), disks:[data, empty],
+// The browser and concurrent snapshot hooks crossed the 512 MiB free-memory
+// reserve on a 1536 MiB guest. Linux backs these pages as they are touched.
+// Unkernel restores the memory size from this snapshot on the phone.
+const vm = await createKernel({kernel, cpus:1, memoryMiB:2560, net:directBackend(), disks:[data, empty],
     distro:new BaseDisk(base), mounts:{'/mnt/archivebox':{fs, readOnly:true}}});
 const session = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', '--prepare'],
     {user:'user', pty:true, detachable:true});

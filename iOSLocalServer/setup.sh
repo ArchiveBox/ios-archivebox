@@ -19,13 +19,10 @@ if [ "${2:-}" = runner ]; then
     # Favor interactive requests over the runner on the single guest CPU.
     exec nice -n 15 archivebox run --daemon >>logs/worker_runner.log 2>&1
 fi
-if [ "$1" = --prepare ]; then
-    stty -echo -onlcr
-    export CSRF_TRUSTED_ORIGINS=""
-    test ! -e index.sqlite3
-    gzip -dc /mnt/archivebox/index.sqlite3.gz > index.sqlite3
-    mkdir -p logs archive sources users
-else
-    test -s index.sqlite3
-fi
+test "$1" = --prepare
+stty -echo -onlcr
+export CSRF_TRUSTED_ORIGINS=""
+test ! -e index.sqlite3
+gzip -dc /mnt/archivebox/index.sqlite3.gz > index.sqlite3
+mkdir -p logs archive sources users
 exec uv run --no-project --python /venv/bin/python python -u /mnt/archivebox/server.py "$1"

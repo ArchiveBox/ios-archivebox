@@ -233,7 +233,7 @@ final class SettingsModel {
         return parts.url
     }
 
-    func scheduleValidation() {
+    func scheduleValidation(debounce: Bool = true) {
         // Editing the key must not cancel a server check already in progress.
         // That check will validate the current key after it verifies the server.
         if busy && verifiedServer == nil {
@@ -249,7 +249,7 @@ final class SettingsModel {
               replacingValidation ? 1 : 0)
         busy = false
         validation = Task {
-            do { try await Task.sleep(for: .milliseconds(600)) }
+            do { if debounce { try await Task.sleep(for: .milliseconds(600)) } }
             catch {
                 NSLog("ArchiveBox connection validation %@: debounce cancelled", validationDiagnosticID)
                 return
@@ -372,7 +372,13 @@ final class SettingsModel {
             #endif
             if try AppEnvironment.store.load().active_server != nil { dismissSetupGuide() }
         } catch { errorMessage = error.localizedDescription }
+        // The saved local address is complete. Only editing needs the
+        // delay that coalesces keystrokes before starting a connection.
+        #if os(iOS)
+        scheduleValidation(debounce: !usingLocalServer)
+        #else
         scheduleValidation()
+        #endif
     }
 
     func serverChanged() {

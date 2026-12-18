@@ -256,7 +256,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             let fields = try JSONDecoder().decode([String].self, from: hello)
             guard fields.count >= 2, fields[0] == secret else { return }
             switch fields[1] {
-            case "collection" where fresh:
+            case "collection":
                 try await Self.sendCollection(socket)
             case "disk":
                 try await Self.diskIO(socket, image: image, disk: Self.disk, fresh: fresh, size: Self.diskSize)

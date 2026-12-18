@@ -5,7 +5,7 @@ import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {BaseDisk, bundledBoot, createImageFromKwsparse, createKernel, directBackend, encodeKwsparse,
+import {BaseDisk, bundledBoot, CowDisk, F_FLUSH, ZeroBase, createImageFromKwsparse, createKernel, directBackend, encodeKwsparse,
     encodeSnapshot, FileBase, FileDisk, loadKernelModule, readKwsparse} from 'unkernel/node';
 
 process.chdir(import.meta.dirname);
@@ -33,9 +33,10 @@ truncateSync(file, 8 * 1024 ** 3);
 
 // Save only populated regions of the sparse ext4 volume, including writes
 // made by Linux during boot. The disk and RAM must describe the same instant.
-const blockSize = 65536;
-const template = await readKwsparse(initial);
-const blocks = new Set(Array.from(template.indices, i => Math.floor(i * template.blockSize / blockSize)));
+// Preserve Unkernel’s native block size so a restart can use the sparse
+// image directly as the base of a disposable copy-on-write disk.
+const {blockSize, indices} = await readKwsparse(initial);
+const blocks = new Set(indices);
 class Collection extends FileDisk {
     write(offset, views) {
         const end = offset + views.reduce((n, view) => n + view.length, 0);
@@ -55,9 +56,14 @@ class Collection extends FileDisk {
     }
 }
 const data = new Collection(file);
+// Reserve /dev/wdc as empty media. The snapshot must never include
+// mounted collection data or filesystem state from the user's disk.
+const empty = new CowDisk(new ZeroBase(data.size));
+empty.base.identity = 'empty';
+empty.flags = F_FLUSH;
 const fs = {'server.py':await readFile('server.py'), 'setup.sh':await readFile('setup.sh'),
     'index.sqlite3.gz':await readFile('node_modules/index.sqlite3.gz')};
-const vm = await createKernel({kernel, cpus:1, memoryMiB:1536, net:directBackend(), disks:[data],
+const vm = await createKernel({kernel, cpus:1, memoryMiB:1536, net:directBackend(), disks:[data, empty],
     distro:new BaseDisk(base), mounts:{'/mnt/archivebox':{fs, readOnly:true}}});
 const session = await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', '--prepare'],
     {user:'user', pty:true, detachable:true});

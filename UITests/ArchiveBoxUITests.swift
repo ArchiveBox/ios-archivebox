@@ -40,9 +40,11 @@ final class LocalServerUITests: XCTestCase {
         app.buttons["sidebar.add"].tap()
         XCTAssertTrue(app.webViews.textViews.firstMatch.waitForExistence(timeout: 60), app.debugDescription)
         app.terminate()
+        let restart = ContinuousClock.now
         app.launch()
         let connected = app.buttons.matching(NSPredicate(format: "identifier == 'sidebar.openActivity' AND label CONTAINS 'Connected'")).firstMatch
         XCTAssertTrue(connected.waitForExistence(timeout: 180), app.debugDescription)
+        print("ArchiveBox local restart through Connected took \(restart.duration(to: .now))")
     }
 }
 

@@ -1,4 +1,4 @@
-import {BaseDisk, decodeSnapshot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
+import {BaseDisk, CowDisk, SparseBase, ZeroBase, decodeSnapshot, createKernel, F_FLUSH, fetchOver, FlushTracker, loadKernelModule, decodeKwsparse} from 'unkernel/web';
 import server from './server.py';
 import setup from './setup.sh';
 import index from './node_modules/index.sqlite3.gz';
@@ -7,9 +7,9 @@ let vm, endpoint, secret, commit;
 const fail = error => postMessage({error: String(error)});
 // Advance only when the guest reaches a real milestone.
 const stages = ['Setting password…', 'Loading Linux…', 'Opening the data disk…', 'Opening the collection…',
-    'Preparing your collection…', 'Checking folders…', 'Checking the index…', 'Checking links…',
-    'Creating administrator…', 'Starting ArchiveBox…', 'Loading settings…', 'Opening the database…', 'Loading ArchiveBox…',
-    'Checking the API…', 'Loading templates…', 'Connecting to ArchiveBox…'];
+    'Loading settings…', 'Opening the database…', 'Preparing your collection…', 'Checking folders…', 'Checking the index…', 'Checking links…',
+    'Creating administrator…', 'Starting ArchiveBox…', 'Loading ArchiveBox…',
+    'Connecting to ArchiveBox…'];
 let step = 0;
 function status(status) {
     const next = stages.indexOf(status) + 1;
@@ -27,7 +27,7 @@ function channel(...args) {
 }
 
 // The signed bundle contains a matched pair of guest memory and ext4
-// blocks. Restore it only while creating a brand new, unpublished disk.
+// blocks. The system disk must always match the saved Linux block cache.
 async function collection() {
     const ws = channel('collection');
     const stream = new ReadableStream({start(controller) {
@@ -42,7 +42,9 @@ async function collection() {
     }});
     const buffer = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const size = new DataView(buffer).getUint32(0, true);
-    const bytes = new Uint8Array(buffer, 4, size);
+    // SparseBase retains its block views for the life of the server. Copy
+    // just the disk so those views cannot pin the whole VM snapshot.
+    const bytes = new Uint8Array(buffer.slice(4, 4 + size));
     return {
         identity: new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex(),
         template: decodeKwsparse(bytes),
@@ -78,22 +80,41 @@ async function disks({fresh, imageSize, diskSize, identity}) {
         for (const v of views) { bytes.set(v, start); start += v.length; }
         return request(bytes);
     }
-    let restore, snapshotState;
+    const {template, identity: digest, restore} = await collection();
+    if (template.size !== diskSize) throw Error('ArchiveBox disk size mismatch.');
+    const empty = new CowDisk(new ZeroBase(diskSize));
+    empty.base.identity = 'empty';
+    empty.flags = F_FLUSH;
+    let attached = fresh;
     if (fresh) {
-        const saved = await collection();
-        const {template, identity} = saved;
-        if (template.size !== diskSize) throw Error('ArchiveBox disk size mismatch.');
-        restore = saved.restore;
-        snapshotState = () => ({name:'archivebox.img', identity, gen:0});
-        await Promise.all(template.indices.map((block, i) => write(block * template.blockSize, [template.block(i)])));
-        // Publish only once setup succeeds. Killing the app during first-run
-        // migrations must leave the administrator setup available next time.
+        // Send adjacent blocks together to keep the number of WebSocket
+        // round trips proportional to extents on a new disk.
+        const {indices, blockSize} = template;
+        const writes = [];
+        for (let i = 0; i < indices.length;) {
+            const first = i++;
+            while (indices[i] === indices[i - 1] + 1) i++;
+            writes.push(write(indices[first] * blockSize, [template.data.subarray(first * blockSize, i * blockSize)]));
+        }
+        await Promise.all(writes);
+        // Only publish the disk once the new administrator has been created.
         commit = () => request('commit');
     }
     const flushes = new FlushTracker();
     const data = {
-        snapshotState, size: diskSize, persistent: true, flags: F_FLUSH, write,
+        size: diskSize, flags: F_FLUSH,
+        get persistent() { return attached; },
+        snapshotState() {
+            if (!attached) return empty.snapshotState();
+            if (!fresh) throw Error('Collection already mounted.');
+            return {name:'archivebox.img', identity:digest, gen:0};
+        },
+        write(offset, views) {
+            if (!attached) throw Error('Collection not mounted.');
+            return write(offset, views);
+        },
         async read(offset, views) {
+            if (!attached) return empty.read(offset, views);
             const bytes = await request('data ' + offset + ' ' + views.reduce((n, v) => n + v.length, 0));
             let start = 0;
             for (const v of views) { v.set(bytes.subarray(start, start + v.length)); start += v.length; }
@@ -101,15 +122,35 @@ async function disks({fresh, imageSize, diskSize, identity}) {
         get flushSeq() { return flushes.flushSeq; },
         whenFlushed: after => flushes.whenFlushed(after),
         async flush() {
+            if (!attached) return;
             const seq = flushes.begin();
             await request('flush');
             flushes.done(seq);
         },
     };
     return {
-        restore, disks: [data],
+        restore, disks: fresh ? [data, empty] : [systemDisk(template, digest), data],
+        attach: () => { attached = true; },
         distro: new BaseDisk({size: imageSize, identity, read: (offset, length) => request('image ' + offset + ' ' + length)}),
     };
+}
+
+// Restart with the original /dev/wdb contents in memory. Linux can write
+// to the disposable overlay, but only the separately mounted /dev/wdc
+// reaches the saved collection. Match the build-time FileDisk identity
+// after CowDisk verifies that the overlay is still pristine.
+class SystemDisk extends CowDisk {
+    snapshotState() {
+        const {gen} = super.snapshotState();
+        return {name:'archivebox.img', identity:this.base.identity, gen};
+    }
+}
+function systemDisk(template, identity) {
+    const base = SparseBase.fromKwsparse(template);
+    base.identity = identity;
+    const disk = new SystemDisk(base);
+    disk.flags = F_FLUSH;
+    return disk;
 }
 
 // Terminate guest TCP on this device so captures use its network and DNS.
@@ -186,49 +227,39 @@ async function boot(options) {
     status('Loading Linux…');
     const kernel = await loadKernelModule(options.kernel, {smp: false});
     status('Opening the data disk…');
-    const storage = await disks(options);
+    const {attach, ...storage} = await disks(options);
     vm = await createKernel({
         kernel, cpus: 1, memoryMiB: 1536, net, ...storage,
         mounts: {'/mnt/archivebox': {fs: {'server.py': new TextEncoder().encode(server), 'setup.sh': new TextEncoder().encode(setup), 'index.sqlite3.gz': index}, readOnly: true}},
     });
     vm.exited.then(() => fail('Linux stopped.'));
     status('Opening the collection…');
-    const process = storage.restore
-        ? await vm.attach(storage.restore.ttys[0], {replay:false})
-        : await vm.spawn('/bin/bash', ['/mnt/archivebox/setup.sh', options.origin], {user:'user', pty:false});
-    if (storage.restore) {
-        storage.restore = null;
-        const seed = crypto.getRandomValues(new Uint8Array(32)).toHex();
-        await process.write(seed + ' ' + encoded + ' ' + options.origin + '\n');
-    }
+    const process = await vm.attach(storage.restore.ttys[0], {replay:false});
+    storage.restore = null;
+    attach();
+    const seed = crypto.getRandomValues(new Uint8Array(32)).toHex();
+    await process.write(seed + ' ' + options.origin + ' ' + encoded + '\n');
     let token = '';
     process.ended.then(() => fail('ArchiveBox exited.'));
     // First-run migrations run before Django can accept connections.
     const starting = Promise.withResolvers();
-    for (const pipe of process.output ? [process.output] : [process.stdout, process.stderr]) {
-        let partial = '';
-        pipe.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({write(text) {
-            const lines = (partial + text).split('\n');
-            partial = lines.pop().slice(-4096);
-            for (const line of lines) {
-                if (line.startsWith('ARCHIVEBOX_TOKEN ')) token = line.slice(17);
-                if (line.includes('Verifying archive folder structure')) status('Checking folders…');
-                if (line.includes('Verifying main SQL index')) status('Checking the index…');
-                if (line.includes('Checking links from indexes')) status('Checking links…');
-                if (line.startsWith('ARCHIVEBOX_STARTUP ')) status(line.slice(19));
-                if (line === 'ARCHIVEBOX_SERVER_START') starting.resolve();
-            }
-        }})).catch(fail);
-    }
+    let partial = '';
+    process.output.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({write(text) {
+        const lines = (partial + text).split('\n');
+        partial = lines.pop().slice(-4096);
+        for (const line of lines) {
+            if (line.startsWith('ARCHIVEBOX_TOKEN ')) token = line.slice(17);
+            if (line.includes('Verifying archive folder structure')) status('Checking folders…');
+            if (line.includes('Verifying main SQL index')) status('Checking the index…');
+            if (line.includes('Checking links from indexes')) status('Checking links…');
+            if (line.startsWith('ARCHIVEBOX_STARTUP ')) status(line.slice(19));
+            if (line === 'ARCHIVEBOX_SERVER_START') starting.resolve();
+        }
+    }})).catch(fail);
     const fetchGuest = (path, init) => fetchOver((_, opts) => vm.connect(5797, opts), options.origin + path, init);
     await starting.promise;
-    const deadline = AbortSignal.timeout(240000);
-    while (true) {
-        deadline.throwIfAborted();
-        const response = await fetchGuest('/health/', {signal: deadline}).catch(() => null);
-        if (response?.ok && await response.text() === 'OK') break;
-        await delay(750);
-    }
+    const response = await fetchGuest('/health/', {signal: AbortSignal.timeout(240000)});
+    if (!response.ok || await response.text() !== 'OK') throw Error('ArchiveBox health check failed.');
     status('Connecting to ArchiveBox…');
     if (commit && !token) throw Error('Could not sign in as admin.');
     await vm.sync();

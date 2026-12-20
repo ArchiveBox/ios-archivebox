@@ -1006,7 +1006,7 @@ final class ArchiveBoxUITests: XCTestCase {
                 let addUser = app.webViews.links.matching(NSPredicate(format: "label ==[c] 'Add user'")).firstMatch
                 XCTAssertTrue(addUser.waitForExistence(timeout: 20), app.debugDescription)
             } else if screen == "Add URLs" {
-                XCTAssertTrue(app.webViews.staticTexts["Create a new Crawl"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+                XCTAssertTrue(app.webViews.staticTexts["Add URLs to Your Archive"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
                 // The Add page must supply the same header as the library. A native
                 // arrow laid over its logo is not a working embedded header.
                 XCTAssertTrue(app.webViews.links["Back"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)

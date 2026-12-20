@@ -133,7 +133,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         // Match the committed web heading, not a count that varies with the collection.
         let crawlsMarker = "Crawl Jobs"
-        for (id, marker, type) in [("add", "Create a new Crawl", pageTextType),
+        for (id, marker, type) in [("add", "Add URLs to Your Archive", pageTextType),
                                    ("snapshots", "Spacecraft - NASA Science", snapshotMarkerType),
                                    ("crawls", crawlsMarker, pageTextType),
                                    ("importers", "Collect from your sources", pageTextType)] {
@@ -346,7 +346,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         capture("sidebar", app: app)
 
         let screens: [(String, String)] = [
-            ("add", "Create a new Crawl"), ("agent", "New session"),
+            ("add", "Add URLs to Your Archive"), ("agent", "New session"),
             ("crawls", "Crawl Jobs"), ("schedules", "Search Scheduled Crawls"),
             ("snapshots", "Spacecraft - NASA Science"), ("results", "Search Archive Results"),
             ("tags", "All tags"), ("admin", "Recent Actions"),
@@ -935,7 +935,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         openScreen("add", app: app)
         // Wait for the form before scrolling its native guide; the loading
         // cover otherwise intercepts gestures intended for the Safari link.
-        assertPage("Create a new Crawl", app: app, screen: "add", restorePageTop: true)
+        assertPage("Add URLs to Your Archive", app: app, screen: "add", restorePageTop: true)
         let safari = app.buttons["Safari"]
         reveal(safari, app: app)
         XCTAssertTrue(safari.isHittable, app.debugDescription)

@@ -231,7 +231,25 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Show a real URL ready to archive instead of the empty placeholder.
         // Dismiss the tip through its own control so the form remains usable.
         let tip = app.webViews.buttons["Dismiss tip"].firstMatch
-        if tip.exists { press(tip) }
+        if tip.exists {
+            // The tip follows the form now. Scroll the web content itself,
+            // keeping the native sidebar and the URL editor in place.
+            let web = app.webViews.firstMatch
+            for _ in 0..<8 where !tip.isHittable {
+                #if os(macOS)
+                web.scroll(byDeltaX: 0, deltaY: -280)
+                #else
+                web.swipeUp()
+                #endif
+            }
+            press(tip)
+            XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+            #if os(macOS)
+            web.scroll(byDeltaX: 0, deltaY: 2400)
+            #else
+            web.swipeDown()
+            #endif
+        }
         let urls = app.webViews.textViews["URLs:"].firstMatch
         let url = "https://science.nasa.gov/mission/voyager/spacecraft/"
         press(urls)
@@ -254,7 +272,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let viewport = app.webViews.firstMatch.frame
         XCTAssertGreaterThanOrEqual(urls.frame.minX, viewport.minX)
         XCTAssertLessThanOrEqual(urls.frame.maxX, viewport.maxX)
-        XCTAssertTrue(app.webViews.staticTexts["1 URL detected"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.buttons["1 URL detected"].firstMatch.waitForExistence(timeout: 5))
         capture("add-top", app: app)
         #if os(iOS)
         // Show the useful capture controls after checking the complete URL

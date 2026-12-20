@@ -11,7 +11,13 @@ const output = values => {
 };
 const versionPattern = /^v(\d+)\.(\d+)\.(\d+)$/;
 const compare = (a,b) => { for (let i=0;i<3;i++) { const d=Number(a[i])-Number(b[i]); if(d) return d; } return 0; };
-const releases = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/releases?per_page=100`)).flat()
+// Release notes and historical asset lists already exceed Node's stdout
+// buffer. Keep pagination (including drafts), fetching assets only for the
+// candidate whose uploaded bytes we need to verify.
+const listReleases = () => gh('api', '--paginate', `repos/${repo}/releases?per_page=100`,
+  '--jq', '.[] | {id, tag_name, draft} | @json')
+  .split('\n').filter(Boolean).map(line => JSON.parse(line));
+const releases = listReleases()
   .filter(r => !r.draft && versionPattern.test(r.tag_name))
   .sort((a,b) => compare(b.tag_name.match(versionPattern).slice(1), a.tag_name.match(versionPattern).slice(1)));
 const previous = releases[0]?.tag_name;
@@ -70,7 +76,7 @@ if (process.argv[2] === 'prepare') {
   const changelog=previous?`[\`${previous}...${tag}\`](https://github.com/${repo}/compare/${previous}...${tag})`:`[\`${tag}\`](https://github.com/${repo}/commits/${tag})`;
   const notes=`## Install\n\n- 🍏 **macOS:** Download \`ArchiveBox.app.zip\` from the Assets section below. Unzip and drag it to your \`/Applications\` folder, then open it. You may need to \`Right Click > Open\` to launch it the first time.\n- 🖥️ **Mac server:** Download \`ArchiveBox.Server.app.zip\` to run a local ArchiveBox server.\n- 📱 **iPhone / iPad:** Install ArchiveBox.app through [TestFlight](${link}).\n- **Other platforms:** See [archivebox.io](https://archivebox.io/) for server installation options.\n\n[💻 Screenshots](https://app.archivebox.io/screenshots/) · [📖 Documentation](https://docs.archivebox.io/) · [💬 \`@ArchiveBoxApp\`](https://x.com/ArchiveBoxApp) · [🐞 Report a bug](https://github.com/${repo}/issues?q=sort%3Aupdated-desc+is%3Aissue+state%3Aopen)\n\n**Full Changelog:** ${changelog}\n\n## All changes\n\n${commits}\n\nSource: [\`${sha.slice(0,7)}\`](https://github.com/${repo}/commit/${sha})${contributors?`\n\n${contributors}`:''}\n`;
   writeFileSync('dist/release-notes.md',notes);
-  const existing=JSON.parse(gh('api','--paginate','--slurp',`repos/${repo}/releases?per_page=100`)).flat().find(r=>r.tag_name===tag);
+  const existing=listReleases().find(r=>r.tag_name===tag);
   if(existing && !existing.draft) throw Error('Public release is immutable');
   // The Releases API creates the tag at the verified candidate SHA. GitHub's
   // workflow token can publish releases, but a git tag push containing a changed
@@ -79,8 +85,9 @@ if (process.argv[2] === 'prepare') {
   const assets=['ArchiveBox.app.zip','ArchiveBox.Server.app.zip'];
   gh('release','upload',tag,'--repo',repo,'--clobber',...assets.map(a=>`dist/${a}#${a.replace('ArchiveBox.Server', 'ArchiveBox Server')}`));
   // Drafts are omitted by GitHub's tag lookup; the authenticated list includes them.
-  const release=JSON.parse(gh('api','--paginate','--slurp',`repos/${repo}/releases?per_page=100`)).flat().find(r=>r.tag_name===tag);
-  if(!release || release.target_commitish!==sha) throw Error('Draft release target differs from the tested candidate');
+  const candidate=listReleases().find(r=>r.tag_name===tag);
+  const release=candidate && JSON.parse(gh('api', `repos/${repo}/releases/${candidate.id}`));
+  if(!release?.draft || release.tag_name!==tag || release.target_commitish!==sha) throw Error('Draft release target differs from the tested candidate');
   for(const name of assets) {
     const hash=run('/usr/bin/shasum',['-a','256',`dist/${name}`]).split(' ')[0];
     if(!release.assets.some(a=>a.name===name && a.state==='uploaded' && a.digest===`sha256:${hash}`)) throw Error(`Uploaded asset digest mismatch: ${name}`);
@@ -89,7 +96,7 @@ if (process.argv[2] === 'prepare') {
   const tagSha=git('ls-remote','origin',`refs/tags/${tag}`).split('\t')[0];
   if(tagSha!==sha) throw Error('Published release tag points elsewhere');
   // Keep the existing Sparkle feed URL; never replace the immutable versioned ZIPs.
-  const feed=JSON.parse(gh('api','--paginate','--slurp',`repos/${repo}/releases?per_page=100`)).flat().find(r=>r.tag_name==='server-updates');
+  const feed=listReleases().find(r=>r.tag_name==='server-updates');
   if(!feed) gh('release','create','server-updates','--repo',repo,'--target',sha,'--prerelease','--latest=false','--title','ArchiveBox Server update feed','--notes','Stable Sparkle feed. Download apps from the versioned releases.');
   gh('release','upload','server-updates','--repo',repo,'--clobber','dist/appcast.xml');
   if(process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Published [${tag}](https://github.com/${repo}/releases/tag/${tag}) with both notarized apps.\n`);

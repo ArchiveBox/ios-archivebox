@@ -51,7 +51,7 @@ PYPORT
 )
 # Use the built-in SQLite search backend for this disposable collection.
 abx config --set SEARCH_BACKEND_ENGINE=sqlite SEARCH_BACKEND_SONIC_ENABLED=False SEARCH_BACKEND_SQLITE_ENABLED=True \
-    PLUGINS= OPENCODE_ENABLED=True "OPENCODE_PORT=$opencode_port"
+    PLUGINS= PDF_ENABLED=True OPENCODE_ENABLED=True "OPENCODE_PORT=$opencode_port"
 abx manage shell --no-imports -c '
 from archivebox.config.common import get_config
 config = get_config()

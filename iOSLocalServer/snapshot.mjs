@@ -1,27 +1,16 @@
-import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {createReadStream, existsSync, truncateSync} from 'node:fs';
-import {mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
-import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {createReadStream, truncateSync} from 'node:fs';
+import {readFile, stat, writeFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
 import {BaseDisk, bundledBoot, CowDisk, F_FLUSH, ZeroBase, createImageFromKwsparse, createKernel, directBackend, encodeKwsparse,
     encodeSnapshot, FileBase, FileDisk, loadKernelModule, readKwsparse} from 'unkernel/node';
 
 process.chdir(import.meta.dirname);
-const {version, digest, imageSize} = JSON.parse(await readFile('core-image.json', 'utf8'));
-const cache = join(homedir(), 'Library/Caches/ArchiveBox');
-await mkdir(cache, {recursive: true});
-const image = join(cache, version + '.erofs');
-if (!existsSync(image)) {
-    execFileSync('curl', ['-fsSL', 'https://vm.archivebox.io/runtime/artifacts/' + version + '/archivebox.erofs',
-        '-o', image + '.partial'], {stdio: 'inherit'});
-}
+const {digest, imageSize} = JSON.parse(await readFile('core-image.json', 'utf8'));
+const image = 'node_modules/guest/archivebox.erofs';
 const hash = createHash('sha256');
-const source = existsSync(image) ? image : image + '.partial';
-for await (const chunk of createReadStream(source)) hash.update(chunk);
-if ((await stat(source)).size !== imageSize || hash.digest('hex') !== digest) throw Error('ArchiveBox image checksum mismatch');
-if (source !== image) await rename(source, image);
+for await (const chunk of createReadStream(image)) hash.update(chunk);
+if ((await stat(image)).size !== imageSize || hash.digest('hex') !== digest) throw Error('ArchiveBox image checksum mismatch');
 const base = new FileBase(image);
 base.identity = digest;
 const kernel = await loadKernelModule(await readFile('node_modules/unkernel/dist/unkernel.wasm'), {smp:false});

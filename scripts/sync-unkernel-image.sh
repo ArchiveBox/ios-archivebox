@@ -42,10 +42,18 @@ while true; do
     source=$(curl -fsSL "$runtime/artifacts/$version/version.json" | jq -er .image)
     [[ "$source" == "archivebox/archivebox:dev@$promoted" ]]
     digest=${promoted#sha256:}
+    # Live keeps only the active disk. Pin its immutable OCI layer so that
+    # another promotion cannot remove the input of an in-flight app build.
+    registry=ghcr.io/archivebox/archivebox-unkernel
+    manifest=$(docker buildx imagetools inspect "$registry:live-$digest" --raw |
+        jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')
+    layer=$(docker buildx imagetools inspect "$registry@$manifest" --raw |
+        jq -er '.layers | select(length == 1 and .[0].mediaType == "application/vnd.oci.image.layer.v1.tar+gzip") | .[0].digest')
+    [[ "$layer" =~ ^sha256:[0-9a-f]{64}$ ]]
     # Release the extracted disk before checking for another promotion.
     (
         work=$(mktemp -d)
-        container=$(docker create --platform linux/amd64 "ghcr.io/archivebox/archivebox-unkernel:live-$digest" /bin/true)
+        container=$(docker create --platform linux/amd64 "$registry@$manifest" /bin/true)
         trap 'docker rm "$container" >/dev/null; rm -rf "$work"' EXIT
         docker cp "$container:/guest" "$work/guest"
         cd "$work/guest"
@@ -55,8 +63,8 @@ while true; do
         image_sha=$(sha256sum archivebox.erofs | cut -d' ' -f1)
         index_sha=$(sha256sum archivebox-index.sqlite3.gz | cut -d' ' -f1)
         cd - >/dev/null
-        jq -n --arg version "$version" --argjson imageSize "$size" --arg digest "$image_sha" --arg indexDigest "$index_sha" \
-            '{version:$version, imageSize:$imageSize, digest:$digest, indexDigest:$indexDigest}' > "$pin"
+        jq -n --arg version "$version" --argjson imageSize "$size" --arg digest "$image_sha" --arg indexDigest "$index_sha" --arg layerDigest "$layer" \
+            '{version:$version, imageSize:$imageSize, digest:$digest, indexDigest:$indexDigest, layerDigest:$layerDigest}' > "$pin"
     )
 
     node iOSLocalServer/prepare.mjs

@@ -38,6 +38,12 @@ for (const { attributes: { platform, versionString, appStoreState, appVersionSta
 const versions = all.filter(({ attributes }) =>
   ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'METADATA_REJECTED', 'REJECTED'].includes(attributes.appStoreState));
 if (!versions.length) console.log('No editable App Store drafts.');
+const infos = await api(`apps/${ios.appId}/appInfos`);
+for (const info of infos) {
+  const names = await api(`appInfos/${info.id}/appInfoLocalizations?limit=50`);
+  console.log('App names', info.attributes.appStoreState, names.map(row => [row.attributes.locale, row.attributes.name]));
+}
+const errors = [];
 for (const { id, attributes: { platform, versionString } } of versions) {
   if (!['IOS', 'MAC_OS'].includes(platform)) continue;
   console.log('Editing', platform, versionString);
@@ -51,6 +57,7 @@ for (const { id, attributes: { platform, versionString } } of versions) {
     const attributes = { description, keywords, supportUrl: ios.supportUrl, marketingUrl: ios.marketingUrl };
     expected.set(locale, attributes);
     const current = previous.find(row => row.attributes.locale === locale);
+    try {
     if (!current) {
       await api(type, 'POST', {
         type, attributes: { ...attributes, locale },
@@ -59,13 +66,20 @@ for (const { id, attributes: { platform, versionString } } of versions) {
     } else if (Object.entries(attributes).some(([field, value]) => current.attributes[field] !== value)) {
       await api(`${type}/${current.id}`, 'PATCH', { type, id: current.id, attributes });
     }
+    } catch (error) {
+      // One locale can have an independent app name conflict. Finish the
+      // other locales and fail the job with every affected platform listed.
+      errors.push(new Error(`${platform} ${locale}: ${error.message}`));
+    }
   }
   const saved = await list();
   for (const [locale, attributes] of expected) {
     const row = saved.find(item => item.attributes.locale === locale);
+    if (!row && !previous.some(item => item.attributes.locale === locale)) continue;
     for (const [key, value] of Object.entries(attributes)) assert.equal(row.attributes[key], value, `${locale} ${key}`);
     // Locales without an override inherit the primary language's screenshot sets.
     const sets = await api(`${type}/${row.id}/appScreenshotSets?include=appScreenshots`);
     console.log('Verified', platform, locale, sets.map(set => [set.attributes.screenshotDisplayType, set.relationships.appScreenshots.data.length]));
   }
 }
+if (errors.length) throw new AggregateError(errors, "Incomplete App Store listings");

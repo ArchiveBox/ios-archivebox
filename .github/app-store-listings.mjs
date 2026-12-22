@@ -31,7 +31,12 @@ async function api(path, method = 'GET', data) {
 const app = await api(`apps/${ios.appId}`);
 assert.equal(app.attributes.bundleId, 'io.archivebox.ArchiveBox');
 assert.equal(app.attributes.primaryLocale, 'en-US');
-const versions = await api(`apps/${ios.appId}/appStoreVersions?filter[appStoreState]=PREPARE_FOR_SUBMISSION`);
+const all = await api(`apps/${ios.appId}/appStoreVersions?limit=50`);
+for (const { attributes: { platform, versionString, appStoreState, appVersionState } } of all) {
+  console.log(platform, versionString, appStoreState, appVersionState);
+}
+const versions = all.filter(({ attributes }) =>
+  ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'METADATA_REJECTED', 'REJECTED'].includes(attributes.appStoreState));
 if (!versions.length) console.log('No editable App Store drafts.');
 for (const { id, attributes: { platform, versionString } } of versions) {
   if (!['IOS', 'MAC_OS'].includes(platform)) continue;

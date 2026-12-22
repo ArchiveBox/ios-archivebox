@@ -1,0 +1,44 @@
+App/MainView.swift
+  s_cbdca2b452bda0::t_332b025c728201 216-222,359,376,597-605,607-623,626,644-646,786,789
+  s_cbdca2b452bda0::t_3a610043eb868f 606
+  s_cbdca2b452bda0::t_4872680c899e3b 787-788,803
+  s_3edee46b0f31d6::t_e08acd7c2c8c26 790-791
+App/ArchiveBoxApp.swift
+  s_cbdca2b452bda0::t_db60a5a6b7282a 27,64-84,93
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_cbdca2b452bda0::t_30f19865d7a42f 146-158,195-200
+App/EmbeddedBrowser.swift
+  s_cbdca2b452bda0::t_f51483a72f285e 421-422
+ServerApp/Sources/ArchiveBox.swift
+  s_cbdca2b452bda0::t_4dcbf00ba9a02f 13,24,107,203-205,233-248,288-293
+ServerApp/Sources/NativeMenus.swift
+  s_cbdca2b452bda0::t_2c2292fd4a8d7b 16,30-40,80-83,86,90
+Sources/ArchiveBoxCore/BrowserNavigation.swift
+  s_cbdca2b452bda0::t_a0b2f52fefa574 8-34
+Sources/ArchiveBoxCore/BrowserScrollView.swift
+  s_cbdca2b452bda0::t_5b45ac6bf5cdf8 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73d3ad4d2ec6043ddee4308e7bdd49cd887de88a",
+  "prompts": {},
+  "sessions": {
+    "s_3edee46b0f31d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28380-f9c0-78b0-892c-7fe6b1158a07",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_cbdca2b452bda0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833e-00e5-77a2-9dfc-27f323d09db5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

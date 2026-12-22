@@ -1,0 +1,19 @@
+.github/app-store-listings.mjs
+  s_573d8b2bbfd73a::t_c88655f43437b3 41-46,60,69-73,78,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c69b7b48974f5924b67350f30929155e21a65048",
+  "prompts": {},
+  "sessions": {
+    "s_573d8b2bbfd73a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac6-d296-7f40-b2ab-c2365f9a888e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

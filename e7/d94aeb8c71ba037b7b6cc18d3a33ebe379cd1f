@@ -1,0 +1,21 @@
+.github/app-store-listings.mjs
+  s_573d8b2bbfd73a::t_27ea07074deb8a 1-66
+.github/workflows/app-store-listings.yml
+  s_573d8b2bbfd73a::t_01c583b21f312d 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7d94aeb8c71ba037b7b6cc18d3a33ebe379cd1f",
+  "prompts": {},
+  "sessions": {
+    "s_573d8b2bbfd73a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29ac6-d296-7f40-b2ab-c2365f9a888e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

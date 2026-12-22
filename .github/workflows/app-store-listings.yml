@@ -1,0 +1,37 @@
+name: Update App Store listings
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/prepare-safari.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: app-store-listings
+  cancel-in-progress: false
+jobs:
+  listings:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: testflight
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch both Safari listings from the same extension revision
+        run: |
+          set -euo pipefail
+          repo=ArchiveBox/archivebox-browser-extension
+          sha=$(git ls-remote "https://github.com/$repo.git" refs/heads/main | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "Using $repo@$sha"
+          for file in listing.json ios-listing.json; do
+            curl --fail --silent --show-error "https://raw.githubusercontent.com/$repo/$sha/docs/safari/$file" -o "$RUNNER_TEMP/$file"
+          done
+      - name: Update and verify editable iOS and macOS listings
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node .github/app-store-listings.mjs

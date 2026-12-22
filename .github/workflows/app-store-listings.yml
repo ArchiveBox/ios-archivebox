@@ -1,6 +1,11 @@
-name: Update App Store listings
+name: Update TestFlight listings
 on:
   workflow_dispatch:
+    inputs:
+      edit_store_drafts:
+        description: Edit existing App Store drafts without submitting them for review
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['scripts/prepare-safari.mjs']
@@ -29,8 +34,9 @@ jobs:
           for file in listing.json ios-listing.json; do
             curl --fail --silent --show-error "https://raw.githubusercontent.com/$repo/$sha/docs/safari/$file" -o "$RUNNER_TEMP/$file"
           done
-      - name: Update and verify editable iOS and macOS listings
+      - name: Update and verify localized beta listings
         env:
+          EDIT_STORE_DRAFTS: ${{ github.event_name == 'workflow_dispatch' && inputs.edit_store_drafts }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}

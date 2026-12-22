@@ -143,6 +143,19 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             capture(id, app: app)
             if id == "snapshots" {
                 #if os(macOS)
+                // Keep keyboard focus in the app throughout. Clicking either
+                // field would hide a shortcut that opened it without focus.
+                app.typeKey("f", modifierFlags: .command)
+                let done = app.buttons["Done"].firstMatch
+                XCTAssertTrue(done.waitForExistence(timeout: 5))
+                app.typeText("Spacecraft")
+                XCTAssertTrue(app.searchFields.matching(NSPredicate(format: "value == %@", "Spacecraft")).firstMatch.exists)
+                app.typeKey("s", modifierFlags: .command)
+                XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+                app.typeText("Voyager")
+                let clear = app.webViews.buttons["Clear search"].firstMatch
+                XCTAssertTrue(clear.waitForExistence(timeout: 5))
+                press(clear)
                 // WKWebView can expose the anchor as text, so do not require a Link.
                 // A partial title also matches the separate "Select snapshot" checkbox.
                 let title = "Spacecraft - NASA Science"
@@ -179,6 +192,12 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                               "The saved page must finish loading before capture")
                 #endif
                 capture("snapshot-detail", app: app)
+                #if os(macOS)
+                app.typeKey("n", modifierFlags: .command)
+                let draft = app.webViews.textViews["URLs:"].firstMatch
+                XCTAssertTrue(draft.waitForExistence(timeout: 10))
+                XCTAssertEqual(draft.value as? String, "https://science.nasa.gov/mission/voyager/spacecraft/")
+                #endif
             }
             if id == "add" {
                 // Exercise the separate native guide scroll area on both

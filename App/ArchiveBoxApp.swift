@@ -24,6 +24,7 @@ struct ArchiveBoxApp: App {
                 OpenAddURLs(navigationID: $addNavigationID)
             }
             CommandGroup(after: .textEditing) {
+                FindInPage()
                 OpenArchiveSearch()
             }
             CommandGroup(after: .toolbar) {
@@ -60,6 +61,27 @@ private struct RefreshVisibleWebPage: View {
     }
 }
 
+private struct FindInPage: View {
+    @FocusedValue(\.visibleWebPage) private var page
+
+    private func find(_ action: NSTextFinder.Action) {
+        // SwiftUI can build the menu before it mounts the current WebView.
+        (page?.page.enclosingScrollView as? BrowserScrollView)?.finder.performAction(action)
+    }
+
+    var body: some View {
+        Group {
+            Button("Find…") { find(.showFindInterface) }
+                .keyboardShortcut("f")
+            Button("Find Next") { find(.nextMatch) }
+                .keyboardShortcut("g")
+            Button("Find Previous") { find(.previousMatch) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+        }
+        .disabled(page == nil)
+    }
+}
+
 private struct OpenArchiveSearch: View {
     @Environment(\.openWindow) private var openWindow
 
@@ -68,7 +90,7 @@ private struct OpenArchiveSearch: View {
             ArchiveNavigation.shared.open(.search(""))
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
-        }.keyboardShortcut("f", modifiers: .command)
+        }.keyboardShortcut("s", modifiers: .command)
     }
 }
 

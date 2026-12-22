@@ -5,6 +5,33 @@ import AppKit
 import UIKit
 #endif
 
+extension WKWebView {
+    public func focusArchiveSearch() async {
+        #if os(macOS)
+        // DOM focus alone leaves keyboard input in the sidebar or Find bar.
+        if let browser = enclosingScrollView as? BrowserScrollView, browser.isFindBarVisible {
+            browser.finder.performAction(.hideFindInterface)
+        }
+        window?.makeFirstResponder(self)
+        #endif
+        // WKWebView can raise the keyboard from a native evaluation.
+        // Use the server's editor, including older servers' plain input.
+        _ = try? await evaluateJavaScript("""
+            (() => {
+                if (typeof window.archiveBoxFocusSearch === 'function') {
+                    return window.archiveBoxFocusSearch();
+                }
+                const form = document.querySelector('#changelist-search');
+                const editor = form?.querySelector('[role="combobox"]') ?? form?.querySelector('#searchbar');
+                if (editor === document.activeElement && window.webkit?.messageHandlers?.archiveBoxNativeSearch) {
+                    editor.blur();
+                }
+                editor?.focus();
+            })()
+            """)
+    }
+}
+
 /// One boundary for the SwiftUI client and the companion's WKWebViews.
 @MainActor public final class BrowserNavigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     public var baseURL: URL?

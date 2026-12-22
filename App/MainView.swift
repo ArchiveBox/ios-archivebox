@@ -213,9 +213,13 @@ struct MainView: View {
             guard let route = archiveNavigation.route else { return }
             switch route {
             case .search(let query):
-                searchQuery = query
-                focusSearch = query.isEmpty ? .search : nil
-                activate(.search)
+                if query.isEmpty {
+                    openArchiveSearch()
+                } else {
+                    searchQuery = query
+                    focusSearch = nil
+                    activate(.search)
+                }
             case .add: openAdd()
             case .snapshot(let server, let id):
                 do {
@@ -352,8 +356,7 @@ struct MainView: View {
                             }
                         }
                         else if let url = destination(screen) {
-                            let session = pages.page(for: "\(screen.rawValue)-\(url)", baseURL: settings.displayedBaseURL,
-                                server: settings.verifiedServer, token: settings.verifiedToken)
+                            let session = pageSession(for: screen, url: url)
                             ServerWebView(url: url, title: screen.info.title, session: session,
                                           reloadID: screen == .admin ? settings.adminNavigationID : reloadIDs[screen])
                                 .onChange(of: ObjectIdentifier(session), initial: true) {
@@ -370,21 +373,7 @@ struct MainView: View {
                                     // tap. A later tap must be able to try again on a recovered page.
                                     defer { if !Task.isCancelled { focusSearch = nil } }
                                     guard session.errorMessage == nil else { return }
-                                    // WKWebView can raise the keyboard from a native evaluation.
-                                    // Use the server's editor, including older servers' plain input.
-                                    _ = try? await session.page.evaluateJavaScript("""
-                                        (() => {
-                                            if (typeof window.archiveBoxFocusSearch === 'function') {
-                                                return window.archiveBoxFocusSearch();
-                                            }
-                                            const form = document.querySelector('#changelist-search');
-                                            const editor = form?.querySelector('[role="combobox"]') ?? form?.querySelector('#searchbar');
-                                            if (editor === document.activeElement && window.webkit?.messageHandlers?.archiveBoxNativeSearch) {
-                                                editor.blur();
-                                            }
-                                            editor?.focus();
-                                        })()
-                                        """)
+                                    await session.page.focusArchiveSearch()
                                 }
                         } else {
                             ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Choose Connection Settings to get started."))
@@ -605,20 +594,36 @@ struct MainView: View {
         }
     }
 
+    private func pageSession(for screen: Screen, url: URL) -> PageSession {
+        pages.page(for: "\(screen.rawValue)-\(url)", baseURL: settings.displayedBaseURL,
+                   server: settings.verifiedServer, token: settings.verifiedToken)
+    }
+
+    private func openArchiveSearch() {
+        // Keep the server's current form and its folder, tag, domain, and
+        // filter-panel selections when the user returns to the sidebar.
+        let screen: Screen
+        if let displayedPage, displayedPage.screen == selection, displayedPage.screen != .add,
+           let url = displayedPage.session.page.url, displayedPage.session.routing.canFocusArchiveSearch(url) {
+            screen = displayedPage.screen
+        } else {
+            screen = .search
+            // A link can take the cached Search tab away from the list.
+            // Restore it before requesting focus, leaving valid queries alone.
+            if let url = destination(screen) {
+                let session = pageSession(for: screen, url: url)
+                if let current = session.page.url, !session.routing.canFocusArchiveSearch(current) {
+                    session.load(url, requestID: reloadIDs[screen], force: true)
+                }
+            }
+        }
+        focusSearch = screen
+        activate(screen, reloadIfSelected: false)
+    }
+
     private var sidebarSearch: some View {
         Button {
-            // Keep the server's current form and its folder, tag, domain, and
-            // filter-panel selections when the user returns to the sidebar.
-            let screen: Screen
-            if let displayedPage, displayedPage.screen == selection,
-               let path = displayedPage.session.page.url?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
-               [Screen.search, .snapshots].contains(where: { ("/" + path + "/").hasSuffix("/" + $0.info.path) }) {
-                screen = displayedPage.screen
-            } else {
-                screen = .search
-            }
-            focusSearch = screen
-            activate(screen, reloadIfSelected: false)
+            openArchiveSearch()
         } label: {
             Label("Search archive", systemImage: "magnifyingglass")
                 .font(.subheadline)
@@ -636,6 +641,9 @@ struct MainView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .keyboardShortcut("k", modifiers: .command)
+        #endif
         .accessibilityIdentifier("sidebar.search")
         .disabled(settings.verifiedServer == nil)
     }
@@ -775,6 +783,12 @@ struct MainView: View {
             openAddPage()
             return
         }
+        #else
+        if settings.verifiedServer != nil && settings.verifiedToken != nil {
+            openAddPage()
+            activate(.add, reloadIfSelected: false)
+            return
+        }
         #endif
         activate(.add)
     }
@@ -786,6 +800,7 @@ struct MainView: View {
         // WebKit's first paint by several seconds on a cold guest.
         return !page.isLoading && (!page.navigationLoading || page.errorMessage != nil)
     }
+    #endif
 
     private func openAddPage() {
         guard let server = settings.verifiedServer, let token = settings.verifiedToken else {
@@ -801,7 +816,6 @@ struct MainView: View {
         page.load(server.appending(path: "add/"), requestID: reloadIDs[.add])
         addPage = page
     }
-    #endif
 
     private func activate(_ screen: Screen, reloadIfSelected: Bool = true) {
         cancelOpeningAdd()

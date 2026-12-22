@@ -13,7 +13,7 @@ extension AppDelegate: NSMenuItemValidation {
         appMenu.addItem(withTitle: "Shut Down Server & Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = NSMenu(title: "File")
-        file.addItem(withTitle: "Add New URLs…", action: #selector(addURLInBrowser), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "Add New URLs…", action: #selector(addURLs), keyEquivalent: "n").target = self
         file.addItem(withTitle: "Open Data Folder", action: #selector(openData), keyEquivalent: "").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -26,6 +26,17 @@ extension AppDelegate: NSMenuItemValidation {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        edit.addItem(.separator())
+        for (title, key, action) in [("Find…", "f", NSTextFinder.Action.showFindInterface),
+                                     ("Find Next", "g", .nextMatch), ("Find Previous", "G", .previousMatch)] {
+            let item = edit.addItem(withTitle: title, action: #selector(findInPage), keyEquivalent: key)
+            item.tag = action.rawValue
+            item.target = self
+        }
+
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Search Archive…", action: #selector(searchArchive), keyEquivalent: "s").target = self
 
         let view = NSMenu(title: "View")
         for (index, screen) in Screen.allCases.enumerated() {
@@ -66,12 +77,17 @@ extension AppDelegate: NSMenuItemValidation {
         if let url = item.representedObject as? URL { NSWorkspace.shared.open(url) }
     }
 
+    @objc func findInPage(_ item: NSMenuItem) {
+        if let action = NSTextFinder.Action(rawValue: item.tag) { browser.finder.performAction(action) }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(addURLInBrowser): return settings?.ready == true && settings?.hasAdmin == true
+        case #selector(addURLInBrowser), #selector(addURLs), #selector(searchArchive): return settings?.ready == true && settings?.hasAdmin == true
         case #selector(showArchive), #selector(showActivity), #selector(showUsers): return settings?.hasAdmin == true
         case #selector(showShell): return screens.contains(.shell)
         case #selector(goBack): return selectedScreen == .archive && web?.canGoBack == true
+        case #selector(findInPage): return browser.window?.isKeyWindow == true
         case #selector(reload): return selectedScreen == .archive || selectedScreen == .activity
         default: return true
         }

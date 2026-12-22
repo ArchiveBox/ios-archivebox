@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     let browserAuthentication = BrowserAuthentication()
     let browserNavigation = BrowserNavigation()
     var window: NSWindow!
+    let browser = BrowserScrollView()
     var web: WKWebView!
     var activity: WKWebView!
     var settingsView: NSHostingView<SettingsView>!
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     var startup: Task<Void, Never>?
     var menuBarItem: NSStatusItem!
     var displayedAdmin: URL?
+    var searchNavigation: WKNavigation?
     var allowSetupShell = false
     var selectedScreen = Screen.settings
     var screens: [Screen] = [.settings]
@@ -102,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
         settings.didUpdateDetails = { [weak self] details in
             guard let self else { return }
             browserNavigation.baseURL = details.base
+            browserNavigation.authenticatedOrigin = details.admin
             do {
                 if details.hasAdmin {
                     guard let token = try await Task.detached(operation: { [runtime] in try runtime.browserAPIKey() }).value else {
@@ -197,8 +200,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
         let size = window.contentView!.frame.size
         let view: NSView
         switch selectedScreen {
-        case .archive: view = web
-        case .activity: view = activity
+        case .archive, .activity:
+            browser.display(selectedScreen == .archive ? web : activity)
+            view = browser
         case .shell: view = shellView
         case .users: view = usersView
         case .settings: view = settingsView
@@ -226,6 +230,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     @objc func showUsers() { selectTab(.users); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     @objc func showSettings() { selectTab(.settings); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     func openArchive(_ url: URL) { guard settings.hasAdmin else { return }; showArchive(); web.load(URLRequest(url: url)) }
+    @objc func addURLs() {
+        guard let admin = settings.serverDetails?.admin,
+              let url = URL(string: "/add/", relativeTo: admin)?.absoluteURL else { return }
+        openArchive(url)
+    }
+
+    @objc func searchArchive() {
+        guard let admin = settings.serverDetails?.admin else { return }
+        showArchive()
+        if let url = web.url, browserNavigation.canFocusArchiveSearch(url) {
+            Task { await web.focusArchiveSearch() }
+        } else {
+            searchNavigation = web.load(URLRequest(url: admin.appending(path: "core/snapshot/")))
+        }
+    }
+
     @objc func goBack() { if selectedScreen == .archive { web.goBack() } }
     @objc func reload() { (selectedScreen == .activity ? activity : web)?.reload() }
     @objc func openData() { NSWorkspace.shared.open(runtime.collectionDirectory) }
@@ -265,6 +285,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url else { return }
+        if let searchNavigation, navigation === searchNavigation {
+            self.searchNavigation = nil
+            if webView === web, selectedScreen == .archive, browserNavigation.canFocusArchiveSearch(url) {
+                Task { await web.focusArchiveSearch() }
+            }
+        }
         if !url.path.contains("/login/") { lastRenewedLogin = nil; return }
         guard !renewingBrowserSession, lastRenewedLogin != url,
               let details = settings.serverDetails, details.hasAdmin else { return }

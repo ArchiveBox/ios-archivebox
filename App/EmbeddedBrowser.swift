@@ -418,14 +418,8 @@ struct ServerWebView: View {
 #if os(macOS)
 private struct EmbeddedWebView: NSViewRepresentable {
     let page: WKWebView
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        guard view.subviews.first !== page else { return }
-        view.subviews.forEach { $0.removeFromSuperview() }
-        page.frame = view.bounds
-        page.autoresizingMask = [.width, .height]
-        view.addSubview(page)
-    }
+    func makeNSView(context: Context) -> BrowserScrollView { BrowserScrollView() }
+    func updateNSView(_ view: BrowserScrollView, context: Context) { view.display(page) }
 }
 #else
 private final class MountedWebView: WKWebView {

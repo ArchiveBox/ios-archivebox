@@ -31,19 +31,31 @@ async function api(path, method = 'GET', data) {
 const app = await api(`apps/${ios.appId}`);
 assert.equal(app.attributes.bundleId, 'io.archivebox.ArchiveBox');
 assert.equal(app.attributes.primaryLocale, 'en-US');
-const all = await api(`apps/${ios.appId}/appStoreVersions?limit=50`);
-for (const { attributes: { platform, versionString, appStoreState, appVersionState } } of all) {
-  console.log(platform, versionString, appStoreState, appVersionState);
-}
-const versions = all.filter(({ attributes }) =>
-  ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'METADATA_REJECTED', 'REJECTED'].includes(attributes.appStoreState));
+const editable = ({ attributes }) =>
+  ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'METADATA_REJECTED', 'REJECTED'].includes(attributes.appStoreState);
+const versions = (await api(`apps/${ios.appId}/appStoreVersions?limit=50`)).filter(editable);
 if (!versions.length) console.log('No editable App Store drafts.');
+// Creating a version localization first would copy the English name, which
+// Apple reserves for a different publisher in these storefronts. Reuse the
+// existing international name and never rename an existing localization.
 const infos = await api(`apps/${ios.appId}/appInfos`);
-for (const info of infos) {
-  const names = await api(`appInfos/${info.id}/appInfoLocalizations?limit=50`);
-  console.log('App names', info.attributes.appStoreState, names.map(row => [row.attributes.locale, row.attributes.name]));
+for (const info of infos.filter(editable)) {
+  const type = 'appInfoLocalizations';
+  const list = () => api(`appInfos/${info.id}/${type}?limit=50`);
+  const names = await list();
+  const international = names.find(row => row.attributes.locale === 'es-ES').attributes.name;
+  assert.equal(international, names.find(row => row.attributes.locale === 'zh-Hans').attributes.name);
+  for (const locale of locales) {
+    if (names.some(row => row.attributes.locale === locale)) continue;
+    await api(type, 'POST', {
+      type, attributes: { locale, name: international },
+      relationships: { appInfo: { data: { type: 'appInfos', id: info.id } } },
+    });
+  }
+  const saved = (await list()).map(row => row.attributes.locale);
+  assert.ok(locales.every(locale => saved.includes(locale)));
+  console.log('Verified app names', saved);
 }
-const errors = [];
 for (const { id, attributes: { platform, versionString } } of versions) {
   if (!['IOS', 'MAC_OS'].includes(platform)) continue;
   console.log('Editing', platform, versionString);
@@ -57,7 +69,6 @@ for (const { id, attributes: { platform, versionString } } of versions) {
     const attributes = { description, keywords, supportUrl: ios.supportUrl, marketingUrl: ios.marketingUrl };
     expected.set(locale, attributes);
     const current = previous.find(row => row.attributes.locale === locale);
-    try {
     if (!current) {
       await api(type, 'POST', {
         type, attributes: { ...attributes, locale },
@@ -66,20 +77,21 @@ for (const { id, attributes: { platform, versionString } } of versions) {
     } else if (Object.entries(attributes).some(([field, value]) => current.attributes[field] !== value)) {
       await api(`${type}/${current.id}`, 'PATCH', { type, id: current.id, attributes });
     }
-    } catch (error) {
-      // One locale can have an independent app name conflict. Finish the
-      // other locales and fail the job with every affected platform listed.
-      errors.push(new Error(`${platform} ${locale}: ${error.message}`));
-    }
   }
   const saved = await list();
   for (const [locale, attributes] of expected) {
     const row = saved.find(item => item.attributes.locale === locale);
-    if (!row && !previous.some(item => item.attributes.locale === locale)) continue;
+    assert.ok(row, `Missing ${platform} ${locale}`);
     for (const [key, value] of Object.entries(attributes)) assert.equal(row.attributes[key], value, `${locale} ${key}`);
     // Locales without an override inherit the primary language's screenshot sets.
     const sets = await api(`${type}/${row.id}/appScreenshotSets?include=appScreenshots`);
-    console.log('Verified', platform, locale, sets.map(set => [set.attributes.screenshotDisplayType, set.relationships.appScreenshots.data.length]));
+    const counts = sets.map(set => [set.attributes.screenshotDisplayType, set.relationships.appScreenshots.data.length]);
+    if (locale === app.attributes.primaryLocale) {
+      const devices = platform === 'IOS' ? ['APP_IPHONE_', 'APP_IPAD_'] : ['APP_DESKTOP'];
+      for (const device of devices) {
+        assert.ok(counts.some(([display, count]) => display.startsWith(device) && count > 0), `Missing ${device} screenshots`);
+      }
+    }
+    console.log('Verified', platform, locale, counts.length ? counts : 'inherits en-US images');
   }
 }
-if (errors.length) throw new AggregateError(errors, "Incomplete App Store listings");

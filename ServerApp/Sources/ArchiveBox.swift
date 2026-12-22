@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
         web.autoresizingMask = [.width, .height]
         let activityConfiguration = WKWebViewConfiguration()
         activityConfiguration.websiteDataStore = web.configuration.websiteDataStore
-        activityConfiguration.userContentController.addUserScript(EmbeddedPage.script(activity: true))
+        activityConfiguration.applicationNameForUserAgent = "ArchiveBoxNative/macOS"
         activity = WKWebView(frame: web.frame, configuration: activityConfiguration)
         activity.autoresizingMask = [.width, .height]
         activity.setAccessibilityLabel("Archiving activity")
@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
                 }
                 if settings.restarting || displayedAdmin != details.admin || web.url?.path.contains("/login") == true {
                     web.load(URLRequest(url: details.admin))
-                    if activity.url != nil { activity.load(URLRequest(url: details.admin)) }
+                    if activity.url != nil { activity.load(URLRequest(url: details.admin.appending(path: "activity/"))) }
                 }
                 displayedAdmin = details.admin
             } catch {
@@ -213,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
         settings.monitor()
         if selectedScreen == .users { settings.refreshDetails() }
         if selectedScreen == .activity, let url = settings.serverDetails?.admin {
-            activity.load(URLRequest(url: url))
+            activity.load(URLRequest(url: url.appending(path: "activity/")))
         }
     }
     @objc func changeTab() { selectTab(screens[tabs.selectedSegment]) }

@@ -23,8 +23,8 @@ import UIKit
     private unowned let owner: WebPages
     private var destination: URL?
     private var renewedLogin: URL?
-    #if os(iOS)
     private var didFallbackActivity = false
+    #if os(iOS)
     private var searchEditorReady = false
     private var webViewMounted = false
     // Focus must wait for the editor and its window, not unrelated subresources.
@@ -91,6 +91,7 @@ import UIKit
             }
         }
         routing.nativeSearchReady = { [weak self] in self?.searchEditorReady = true }
+        #endif
         routing.legacyActivityFallback = { [weak self] response in
             // Older Core versions put the monitor in the normal admin page.
             // Only the missing standalone route falls back, not login or errors.
@@ -101,7 +102,6 @@ import UIKit
             didFallbackActivity = true
             return legacyURL
         }
-        #endif
         routing.didFinish = { [weak self] page in
             guard let self, page.url?.scheme != "about" else { return }
             NSLog("ArchiveBox page navigation %@: finished", diagnosticID)
@@ -163,8 +163,8 @@ import UIKit
         guard force || !started || self.requestID != requestID else { return }
         NSLog("ArchiveBox page navigation %@: requested", diagnosticID)
         destination = url
-        #if os(iOS)
         didFallbackActivity = false
+        #if os(iOS)
         searchEditorReady = false
         #endif
         loadingProgress = 0
@@ -330,9 +330,7 @@ import UIKit
             """#, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let webPage = MountedWebView(frame: .zero, configuration: configuration)
         #else
-        configuration.userContentController.addUserScript(
-            EmbeddedPage.script(activity: key.hasPrefix("activity-"))
-        )
+        configuration.applicationNameForUserAgent = "ArchiveBoxNative/macOS"
         let webPage = WKWebView(frame: .zero, configuration: configuration)
         #endif
         #if os(iOS)

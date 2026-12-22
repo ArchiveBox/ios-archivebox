@@ -43,7 +43,7 @@ struct MainView: View {
             case .add: ("Add URLs", "plus", "add/")
             case .search: ("Search Archive", "magnifyingglass", "admin/core/snapshot/")
             case .agent: ("AI Agent", "sparkles", "admin/agent/")
-            case .activity: ("Activity", "arrow.down.circle", "admin/")
+            case .activity: ("Activity", "arrow.down.circle", "admin/activity/")
             case .crawls: ("Crawl Jobs", "point.3.connected.trianglepath.dotted", "admin/crawls/crawl/")
             case .schedules: ("Scheduled Crawls", "calendar.badge.clock", "admin/crawls/crawlschedule/")
             case .snapshots: ("Snapshots", "building.columns", "admin/core/snapshot/grid/")
@@ -844,9 +844,6 @@ struct MainView: View {
             return server.appending(path: screen.info.path).appending(queryItems: items)
         }
         if screen.isHelp { return nil }
-        #if os(iOS)
-        if screen == .activity { return settings.verifiedServer?.appending(path: "admin/activity/") }
-        #endif
         if screen == .admin, let target = settings.adminDestination { return target }
         return settings.verifiedServer?.appending(path: screen.info.path)
     }

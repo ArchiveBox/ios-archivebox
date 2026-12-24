@@ -149,6 +149,28 @@ assert response["count"] == 2, response["count"]
 snapshots = response["items"]
 assert len(snapshots) == 2, f"Expected two API snapshots, got {len(snapshots)}"
 assert all(snapshot["title"] for snapshot in snapshots), "Missing API snapshot titles"
+
+# Home reads totals from a separate, asynchronously sampled endpoint.
+# Check the real admin session and wait for the two saved captures there too.
+import os
+import time
+import requests
+
+server = os.environ["ARCHIVEBOX_TEST_SERVER"]
+with requests.Session() as client:
+    login = client.post(f"{server}/api/v1/auth/browser_session", json={},
+                        headers={"X-ArchiveBox-API-Key": os.environ["ARCHIVEBOX_TEST_TOKEN"]}, timeout=15)
+    login.raise_for_status()
+    deadline = time.monotonic() + 15
+    while True:
+        progress = client.get(f"{server}/progress.json?poll=1&collection=1", timeout=15)
+        progress.raise_for_status()
+        totals = progress.json().get("collection")
+        if totals is not None:
+            break
+        assert time.monotonic() < deadline, "Missing collection totals"
+        time.sleep(1)
+    assert totals["snapshots"] == len(snapshots) and totals["bytes"] > 0, totals
 PY
 for variable in ARCHIVEBOX_TEST_SERVER ARCHIVEBOX_TEST_TOKEN; do
     printf '%s=%s\n' "$variable" "${!variable}" >> "$data/connection.env"

@@ -131,8 +131,10 @@ struct SidebarSummary: View {
                     initialConnection = false
                     failure = settings.sidebarStatus == nil ? error.localizedDescription
                         : "Showing the last successful status. Refresh failed: \(error.localizedDescription)"
+                    // Back off after an error. Successful polls are already spaced
+                    // from lastRequest, including time spent waiting for the server.
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
                 }
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
             }
         }
     }

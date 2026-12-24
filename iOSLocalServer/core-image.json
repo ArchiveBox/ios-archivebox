@@ -1,7 +1,7 @@
 {
-  "version": "0.9.80rc517-9d503062c209",
-  "imageSize": 1122471936,
-  "digest": "2468ec73ed4263b5281f86e9e1c811fa020ca5ac05c7d82489f730091e0ad28c",
-  "indexDigest": "7b86074f835c244e73e1a557ea96cbd2bfd906bbc0db76af93f0096a74d50251",
-  "layerDigest": "sha256:b85ece243bbd7e7135ea497499361b11ca369a25013ad2996106f090021ef202"
+  "version": "0.9.80rc683-33f94c42c22b",
+  "imageSize": 1174188032,
+  "digest": "bb02c10aa6fe9435d48704137251c3f081be6dbebc17f26eea6e47f2e5d8d1ae",
+  "indexDigest": "4cb94bd8006bda0eac91b8fc550cfdedaf57c7eebc0766eca73d036b94d70d6a",
+  "layerDigest": "sha256:4abcf4b5ed0083b83b1ba2b6afb88859c0b9618de0fb32333a2db3be3ab62d78"
 }

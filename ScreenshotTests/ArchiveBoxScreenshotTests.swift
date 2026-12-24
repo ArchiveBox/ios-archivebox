@@ -152,7 +152,12 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 XCTAssertTrue(app.searchFields.matching(NSPredicate(format: "value == %@", "Spacecraft")).firstMatch.exists)
                 app.typeKey("s", modifierFlags: .command)
                 XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+                let search = app.toolbars.textFields["sidebar.search"]
+                XCTAssertTrue(search.isHittable)
+                XCTAssertLessThan(search.frame.midY, app.buttons["sidebar.add"].frame.minY)
                 app.typeText("Voyager")
+                XCTAssertEqual(search.value as? String, "Voyager")
+                app.typeKey(.return, modifierFlags: [])
                 let clear = app.webViews.buttons["Clear search"].firstMatch
                 XCTAssertTrue(clear.waitForExistence(timeout: 5))
                 press(clear)

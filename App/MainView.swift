@@ -29,6 +29,11 @@ struct MainView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var archiveNavigation = ArchiveNavigation.shared
     @State private var searchQuery = ""
+    #if os(macOS)
+    // Editing the field must not navigate the results page until Return.
+    @State private var searchText = ""
+    @State private var searchField = NSTextField()
+    #endif
     @State private var focusSearch: Screen?
     @State private var displayedPage: (screen: Screen, session: PageSession)?
     @State private var snapshotDestination: URL?
@@ -213,6 +218,14 @@ struct MainView: View {
             guard let route = archiveNavigation.route else { return }
             switch route {
             case .search(let query):
+                #if os(macOS)
+                if query.isEmpty {
+                    focusArchiveSearch()
+                } else {
+                    searchText = query
+                    submitSearch()
+                }
+                #else
                 if query.isEmpty {
                     openArchiveSearch()
                 } else {
@@ -220,6 +233,7 @@ struct MainView: View {
                     focusSearch = nil
                     activate(.search)
                 }
+                #endif
             case .add: openAdd()
             case .snapshot(let server, let id):
                 do {
@@ -277,6 +291,9 @@ struct MainView: View {
         .onChange(of: settings.verifiedServer) { old, new in
             if old != nil && old != new {
                 snapshotDestination = nil; searchQuery = ""
+                #if os(macOS)
+                searchText = ""
+                #endif
                 focusSearch = nil
                 displayedPage = nil
             }
@@ -363,36 +380,47 @@ struct MainView: View {
                                     displayedPage = (screen, session)
                                     session.routing.openSnapshot = screen == .search ? { openSnapshot($0) } : nil
                                 }
+                                #if os(macOS)
+                                .onChange(of: session.navigationLoading) { _, loading in
+                                    // The server editor takes over after a successful search. Keep a
+                                    // newer draft if the user typed again while results were loading.
+                                    guard screen == .search, !loading, session.errorMessage == nil,
+                                          let page = session.page.url, session.routing.canFocusArchiveSearch(page),
+                                          let items = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems,
+                                          items.first(where: { $0.name == "q" })?.value == searchQuery,
+                                          searchText.trimmingCharacters(in: .whitespacesAndNewlines) == searchQuery else { return }
+                                    searchText = ""
+                                }
+                                #else
                                 .task(id: focusSearch == screen && session.canFocusSearch) {
                                     guard focusSearch == screen, session.canFocusSearch else { return }
-                                    #if os(iOS)
                                     guard session.page.window != nil, let url = session.page.url,
                                           session.routing.canFocusArchiveSearch(url) else { return }
-                                    #endif
                                     // Whether focus succeeds or the field is unavailable, consume this
                                     // tap. A later tap must be able to try again on a recovered page.
                                     defer { if !Task.isCancelled { focusSearch = nil } }
                                     guard session.errorMessage == nil else { return }
                                     await session.page.focusArchiveSearch()
                                 }
+                                #endif
                         } else {
                             ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Choose Connection Settings to get started."))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #if os(iOS)
-                    // Web content fills the home-indicator area as well as the detail column.
+                    // Fill the bottom inset while keeping the toolbar clear of web content.
                     .ignoresSafeArea(.container, edges: .bottom)
-                    #endif
-                    #if os(macOS)
-                    // Apply at the detail column: a child WebView cannot fill the
-                    // titlebar or bottom inset reserved by its navigation container.
-                    .toolbar(removing: .title)
-                    .ignoresSafeArea(.container, edges: .vertical)
-                    #endif
                 }
             }
-            #if os(iOS)
+            #if os(macOS)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    archiveSearch
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            #else
             .navigationTitle(screen.info.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(screen == .settings ? .visible : .hidden, for: .navigationBar)
@@ -428,9 +456,8 @@ struct MainView: View {
         }
         #endif
         #if os(macOS)
-        // Hiding the window toolbar also removes traffic lights. Keep its controls,
-        // but let web content fill the transparent titlebar in the detail column.
-        .toolbarBackgroundVisibility(selection == nil || selection == .settings ? .automatic : .hidden, for: .windowToolbar)
+        .toolbarBackground(detailHeaderColor, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         #endif
     }
 
@@ -465,11 +492,29 @@ struct MainView: View {
                 }
             }
             #else
-            sidebarList
-                // The navigation sidebar already supplies its window material.
-                // A second scroll background creates an inset white panel on macOS.
-                .scrollContentBackground(.hidden)
-                .safeAreaInset(edge: .bottom, spacing: 0) { sidebarSummary() }
+            VStack(spacing: 0) {
+                Button(action: openAdd) {
+                    HStack {
+                        Label(Screen.add.info.title, systemImage: Screen.add.info.icon).fontWeight(.semibold)
+                        Spacer()
+                        Text("⌘N").font(.caption).accessibilityHidden(true)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(.white.opacity(selection == .add ? 0.3 : 0.15), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == .add ? .isSelected : [])
+                .accessibilityIdentifier("sidebar.add")
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(detailHeaderColor)
+                sidebarList
+                    .scrollContentBackground(.hidden)
+                    .padding(.top, 4)
+                sidebarSummary()
+            }
             #endif
         }
         #if os(iOS)
@@ -499,15 +544,16 @@ struct MainView: View {
         #if os(macOS)
         .navigationTitle("ArchiveBox")
         .toolbar {
-            if selection == nil || selection == .settings {
             ToolbarItem(placement: .navigation) {
-                Image("BrandLogo")
-                    .resizable().scaledToFit().frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .accessibilityLabel("ArchiveBox")
+                HStack(spacing: 6) {
+                    Image("BrandLogo")
+                        .resizable().scaledToFit().frame(width: 22, height: 22)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .accessibilityHidden(true)
+                    Text("ArchiveBox").font(.headline).foregroundStyle(.white)
+                }
             }
             .sharedBackgroundVisibility(.hidden)
-            }
         }
         .toolbar(removing: .sidebarToggle)
         #endif
@@ -523,8 +569,12 @@ struct MainView: View {
                 Section("Collection") { rows([.crawls, .snapshots, .tags, .schedules, .results, .domains, .importers, .agent]) }
             } else {
                 serverSwitcher.listRowInsets(sidebarRailInsets)
+                #if os(iOS)
                 sidebarSearch.listRowInsets(sidebarRailInsets)
                 rows([.add, .agent])
+                #else
+                rows([.agent])
+                #endif
                 Section("Collection") { rows([.snapshots, .crawls, .schedules, .results, .tags, .domains, .importers]) }
             }
             Section {
@@ -595,10 +645,68 @@ struct MainView: View {
     }
 
     private func pageSession(for screen: Screen, url: URL) -> PageSession {
-        pages.page(for: "\(screen.rawValue)-\(url)", baseURL: settings.displayedBaseURL,
-                   server: settings.verifiedServer, token: settings.verifiedToken)
+        var key = "\(screen.rawValue)-\(url)"
+        #if os(macOS)
+        // Each submission gets a reload ID, so reuse one WebView for all toolbar queries.
+        if screen == .search { key = screen.rawValue }
+        #endif
+        return pages.page(for: key, baseURL: settings.displayedBaseURL,
+                          server: settings.verifiedServer, token: settings.verifiedToken)
     }
 
+    private var detailHeaderColor: Color {
+        Color(red: 165.0 / 255, green: 28.0 / 255, blue: 80.0 / 255)
+    }
+
+    #if os(macOS)
+    private var archiveSearch: some View {
+        HStack(spacing: 8) {
+            Button(action: focusArchiveSearch) {
+                Image(systemName: "magnifyingglass")
+            }
+            .keyboardShortcut("k")
+            .accessibilityLabel("Search Archive")
+            ArchiveSearch(field: searchField, text: $searchText, submit: submitSearch)
+                .accessibilityIdentifier("sidebar.search")
+            if searchText.isEmpty {
+                Text("⌘S").font(.caption)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.tertiary))
+                    .accessibilityHidden(true)
+            } else {
+                Button {
+                    searchText = ""
+                    focusArchiveSearch()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(settings.verifiedServer == nil)
+        .padding(.horizontal, 10)
+        .frame(minWidth: 180, idealWidth: 480, maxWidth: 560, minHeight: 32)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func focusArchiveSearch() {
+        // Find in Page owns the first responder until its AppKit bar is dismissed.
+        if let browser = displayedPage?.session.page.enclosingScrollView as? BrowserScrollView,
+           browser.isFindBarVisible {
+            browser.finder.performAction(.hideFindInterface)
+        }
+        // The window toolbar and split view have separate SwiftUI focus scopes.
+        // AppKit can transfer focus directly from the web page to the field editor.
+        if searchField.isEnabled { searchField.selectText(nil) }
+    }
+
+    private func submitSearch() {
+        searchQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        reloadIDs[.search] = UUID()
+        activate(.search, reloadIfSelected: false)
+    }
+    #else
     private func openArchiveSearch() {
         // Keep the server's current form and its folder, tag, domain, and
         // filter-panel selections when the user returns to the sidebar.
@@ -631,24 +739,15 @@ struct MainView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
-                #if os(iOS)
                 .frame(minHeight: 44)
                 .background(.quaternary, in: Capsule())
-                #else
-                .padding(.vertical, 6)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                #endif
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        #if os(macOS)
-        .keyboardShortcut("k", modifiers: .command)
-        #endif
         .accessibilityIdentifier("sidebar.search")
         .disabled(settings.verifiedServer == nil)
     }
 
-    #if os(iOS)
     private var alignsTabletWebHeader: Bool {
         // Only a persistent iPad rail sits beside the embedded admin header.
         // Settings, Activity and the dedicated replay header retain their own chrome.
@@ -664,10 +763,6 @@ struct MainView: View {
             .minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("sidebar.title")
-    }
-
-    private var detailHeaderColor: Color {
-        Color(red: 165.0 / 255, green: 28.0 / 255, blue: 80.0 / 255)
     }
 
     private var showsDetailBack: Bool {
@@ -753,13 +848,28 @@ struct MainView: View {
                 else if screen == .add { openAdd() }
                 else { activate(screen) }
             } label: {
-                Label(cancelling ? "Opening Add URLs…" : title, systemImage: cancelling ? "xmark" : screen.info.icon)
-                    .fontWeight(screen == .snapshots ? .semibold : .regular)
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                Label {
+                    Text(cancelling ? "Opening Add URLs…" : title)
+                } icon: {
+                    Image(systemName: cancelling ? "xmark" : screen.info.icon)
+                        #if os(macOS)
+                        .foregroundStyle(selection == screen ? Color.white : .primary)
+                        #endif
+                }
+                .fontWeight(screen == .snapshots ? .semibold : .regular)
+                #if os(macOS)
+                .foregroundStyle(selection == screen ? Color.white : .primary)
+                .frame(minHeight: 30)
+                #endif
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
                 .listRowInsets(sidebarRailInsets)
+                #if os(macOS)
+                .listRowBackground(selection == screen ? detailHeaderColor : Color.clear)
+                #else
                 .listRowBackground(selection == screen ? Color.accentColor.opacity(0.18) : Color.clear)
+                #endif
                 .accessibilityAddTraits(selection == screen ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.\(screen.rawValue)")
                 .accessibilityHint(cancelling ? "Cancel" : screen.isHelp ? "Opens in your browser" : "Shows \(title)")
@@ -863,7 +973,49 @@ struct MainView: View {
     }
 }
 
-#if os(iOS)
+#if os(macOS)
+private struct ArchiveSearch: NSViewRepresentable {
+    let field: NSTextField
+    @Binding var text: String
+    let submit: () -> Void
+
+    func makeNSView(context: Context) -> NSTextField {
+        field.placeholderString = "Search Archive"
+        field.isBordered = false
+        field.drawsBackground = false
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        field.isEnabled = context.environment.isEnabled
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+        let search: ArchiveSearch
+        init(_ search: ArchiveSearch) { self.search = search }
+
+        func controlTextDidChange(_ notification: Notification) {
+            search.text = search.field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            // Moving focus to the sidebar must never submit an unfinished search.
+            guard command == #selector(NSResponder.insertNewline(_:)) else { return false }
+            control.window?.makeFirstResponder(nil)
+            search.submit()
+            return true
+        }
+    }
+}
+#else
 // A plain SwiftUI overlay hit-tests to the WKWebView below it. Its scroll
 // gestures can consume Back taps even when accessibility says the button is
 // hittable. A native control owns this 44-point target independently of WebKit.

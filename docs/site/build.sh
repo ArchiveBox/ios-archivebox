@@ -67,7 +67,6 @@ for site_argument in "$@"; do
     case "$site_argument" in --baseurl=*) site_baseurl="${site_argument#--baseurl=}" ;; esac
     site_previous="$site_argument"
 done
-uv run --no-project python "$repo_dir/.github/pages/site.py" render "$site_dir/_site" --baseurl "$site_baseurl"
 
 # Localized pages are deliberately standalone files. Copy only the folders that
 # exist so removing a translation (or this entire feature) stays trivial.
@@ -77,3 +76,4 @@ for locale in es fr zh ru ar; do
         cp "$site_dir/$locale/index.html" "$site_dir/_site/$locale/index.html"
     fi
 done
+uv run --no-project python "$repo_dir/.github/pages/site.py" render "$site_dir/_site" --baseurl "$site_baseurl"

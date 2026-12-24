@@ -94,7 +94,13 @@ cleanup_failure() {
 trap cleanup_failure EXIT
 # Keep the runner's tracking ID: GitHub cleans up the process tree at job end.
 # nohup keeps this server available to subsequent steps after this shell exits.
-nohup uv run --no-sync --project "$backend" archivebox server "$BIND_ADDR" \
+server=(archivebox server "$BIND_ADDR")
+if [[ -n "${ARCHIVEBOX_IPHONE_APP:-}" ]]; then
+    # The two real crawls finished above. During Simulator boot serve their
+    # pages with the same ASGI worker, freeing memory held by idle workers.
+    server=(python -m archivebox.workers.http_server --host=127.0.0.1 --port="$port" --workers=1)
+fi
+nohup uv run --no-sync --project "$backend" "${server[@]}" \
     > "$data/server.log" 2>&1 < /dev/null &
 server_pid=$!
 printf '%s\n' "$server_pid" > "$data/server.pid"

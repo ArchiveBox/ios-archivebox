@@ -214,25 +214,15 @@ jobs:
               'run_id': os.environ['GITHUB_RUN_ID'],
           }) + '\n')
           PY
-      - name: Start a clean iPhone Simulator
-        if: matrix.platform == 'iphone'
-        id: simulator
-        uses: futureware-tech/simulator-action@c768f52966d5f70335ec77881f9806b24a52f80e
-        with:
-          model: iPhone 18 Pro
-          os: iOS
-          os_version: '^27.0'
-          erase_before_boot: true
-          wait_for_boot: true
-          boot_retries: 0
-          settle_timeout_seconds: 0
       - name: Capture every native app screen with XCTest
-        env:
-          ARCHIVEBOX_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           if [[ '${{ matrix.platform }}' == macos ]]; then
             bash ScreenshotTests/run-mac-gallery.sh
           else
+            # Leave the fresh phone shut down until XCTest has compiled.
+            # First boot and the compiler compete for memory on the standard runner.
+            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 18 Pro' 'iPhone 18 Pro' 'iOS 27.0')
+            export ARCHIVEBOX_SIMULATOR_UDID
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi
       - name: Validate this complete capture group

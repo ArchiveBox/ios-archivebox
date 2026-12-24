@@ -112,7 +112,7 @@ YAML
   iphone|ipad)
     scheme=ArchiveBoxScreenshots
     if [[ "$platform" == iphone ]]; then device_prefix=iPhone; else device_prefix=iPad; fi
-    # CI passes the device selected and erased by simulator-action. Reuse that
+    # CI creates a clean device without booting it. Reuse that
     # exact UDID so a second selection cannot accidentally boot another phone.
     device_id=${ARCHIVEBOX_SIMULATOR_UDID:-}
     if [[ -z "$device_id" ]]; then

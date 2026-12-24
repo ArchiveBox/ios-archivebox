@@ -104,13 +104,10 @@ jobs:
       matrix:
         # Server companion screenshots are captured locally with capture-app-screenshots.sh.
         platform: [iphone, macos]
-    # Simulator startup on the 7GB host evicted Daphne's working set and stalled
-    # real API/UI requests. The 14GB ARM host passed fresh gallery runs
-    # 37185900511 and 37186470168 with stock Simulator services and no swap.
     # Keep Mac WebKit on stable macOS26 (macOS27 fails IOSurface creation).
     # Safari26.5 crashes in WebLockRegistryProxy_RequestLock when the extension
     # migrates storage. The real popup/save flow passes on iOS27.0.
-    runs-on: ${{ matrix.platform == 'iphone' && 'xcode-27-xlarge' || 'macos-26' }}
+    runs-on: ${{ matrix.platform == 'iphone' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Set up archivebox-proxy
@@ -194,6 +191,10 @@ jobs:
           path: ~/Library/Application Support/abx/lib/puppeteer/cache/chrome
           key: native-gallery-chrome-v1-${{ runner.os }}-26-${{ runner.arch }}-${{ hashFiles('backend/uv.lock') }}
       - name: Populate and start a disposable archive
+        # Leave memory for Simulator startup on the standard Apple Silicon
+        # runner. The gallery drives a single client against this server.
+        env:
+          WEB_CONCURRENCY: '1'
         run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
       - name: Record capture provenance
         env:

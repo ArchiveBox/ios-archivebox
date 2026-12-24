@@ -721,6 +721,9 @@ struct SettingsView: View {
                 if showAPIKey {
                     Section {
                         SecureField("API key", text: Binding(get: { model.tokenText }, set: {
+                            // SecureField can commit the same key again on blur. Invalidating it
+                            // here would discard the live browser session as Home opens.
+                            guard $0 != model.tokenText else { return }
                             model.tokenChanged(); model.tokenText = $0; model.scheduleValidation()
                         }), prompt: Text("Paste your API key"))
                         #if os(iOS)

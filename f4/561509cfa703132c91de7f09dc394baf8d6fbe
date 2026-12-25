@@ -1,0 +1,21 @@
+scripts/testflight-distribute.mjs
+  s_e2d50333f2035e::t_be7f3aa41458d0 106-131,140,142-143,178-180
+scripts/testflight.sh
+  s_e2d50333f2035e::t_01b1c928ea872e 102-107,110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4561509cfa703132c91de7f09dc394baf8d6fbe",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

@@ -543,6 +543,19 @@ struct MainView: View {
         }
         #else
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // On macOS 26 the sidebar starts below the toolbar. Keep the
+        // buttons inside the full split view so AppKit can hit-test them.
+        .overlay {
+            GeometryReader { window in
+                if detailWidth > 0 && columnVisibility != .detailOnly {
+                    sidebarHeader
+                        .frame(width: max(0, window.size.width - detailWidth), height: toolbarHeight)
+                        .background(Self.bookcloth, ignoresSafeAreaEdges: [])
+                        .background(detailHeaderColor)
+                }
+            }
+            .ignoresSafeArea(.container, edges: .top)
+        }
         // AppKit can inset and round the sidebar independently of the window.
         // Continue the header and paper behind that inset, including on resize.
         .containerBackground(for: .window) {
@@ -560,6 +573,37 @@ struct MainView: View {
         }
         #endif
     }
+
+    #if os(macOS)
+    private var sidebarHeader: some View {
+        HStack(spacing: 2) {
+            sidebarToggle
+            historyButtons
+            Button {
+                // The admin list is the unfiltered search destination.
+                // Always leave a cached replay or filtered page behind.
+                if let server = settings.verifiedServer {
+                    openSnapshot(server.appending(path: Screen.search.info.path))
+                }
+            } label: {
+                Text("ArchiveBox")
+                    .font(.body.weight(.semibold))
+                    .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sidebar.title")
+            .help("Snapshots")
+            .disabled(settings.verifiedServer == nil)
+        }
+        .foregroundStyle(Self.cream)
+        .padding(.leading, 80)
+        .padding(.trailing, 8)
+    }
+    #endif
 
     private var sidebarRailInsets: EdgeInsets? {
         #if os(iOS)
@@ -648,44 +692,6 @@ struct MainView: View {
         #if os(macOS)
         .navigationTitle("ArchiveBox")
         .toolbar(removing: .sidebarToggle)
-        .overlay {
-            GeometryReader { geometry in
-                // macOS 26 can consume the top inset before laying out the
-                // sidebar. The detail column still measures the window toolbar.
-                let height = max(toolbarHeight, geometry.safeAreaInsets.top)
-                HStack(spacing: 2) {
-                    sidebarToggle
-                    historyButtons
-                    Button {
-                        // The admin list is the unfiltered search destination.
-                        // Always leave a cached replay or filtered page behind.
-                        if let server = settings.verifiedServer {
-                            openSnapshot(server.appending(path: Screen.search.info.path))
-                        }
-                    } label: {
-                        Text("ArchiveBox")
-                            .font(.body.weight(.semibold))
-                            .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .frame(minHeight: 30)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("sidebar.title")
-                    .help("Snapshots")
-                    .disabled(settings.verifiedServer == nil)
-                }
-                .foregroundStyle(Self.cream)
-                .padding(.leading, 80)
-                .padding(.trailing, 8)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .background(Self.bookcloth, ignoresSafeAreaEdges: [])
-                .background(detailHeaderColor)
-                .offset(y: -height)
-            }
-        }
         .navigationSplitViewColumnWidth(min: 240, ideal: 252)
         #else
         .navigationSplitViewColumnWidth(min: 210, ideal: 240)

@@ -683,23 +683,26 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         }
         #else
         let surface = app.collectionViews["sidebar"]
-        // The iPad split view also exposes ArchiveBox inside the visible web page.
+        // The persistent sidebar puts Search in the header on web pages.
+        // On phones Search and Add are pinned below the list instead.
         let tabletTitle = app.staticTexts["sidebar.title"]
-        let visibleTop = (tabletTitle.exists ? tabletTitle : app.staticTexts["ArchiveBox"].firstMatch).frame.maxY
-        // Tablet Add is a scrollable row; its fixed activity footer bounds the list.
-        let visibleBottom = app.buttons[tabletTitle.exists ? "sidebar.openActivity" : "sidebar.add"].frame.minY
+        let tabletSearch = app.textFields["sidebar.search"]
+        let persistent = tabletTitle.exists || tabletSearch.exists
+        let header = tabletTitle.exists ? tabletTitle : persistent ? tabletSearch : app.staticTexts["ArchiveBox"].firstMatch
+        let visibleTop = header.frame.maxY
+        let visibleBottom = app.buttons[persistent ? "sidebar.openActivity" : "sidebar.add"].frame.minY
         let visible = {
             // Passwords can present after returning from Settings. Scrolling
             // cannot uncover the list while that system sheet intercepts input.
             self.declinePasswordPrompt()
             guard item.exists, item.isHittable else { return false }
             // Add and activity can be pinned outside the scrollable menu rows.
-            if id == "openActivity" || (id == "add" && !tabletTitle.exists) { return true }
+            if id == "openActivity" || (id == "add" && !persistent) { return true }
             let frame = item.frame
             return frame.minY >= visibleTop && frame.maxY <= visibleBottom
         }
         // Scroll the actual sidebar surface in both compact and regular split views.
-        if id != "add" || tabletTitle.exists {
+        if id != "add" || persistent {
             for _ in 0..<6 {
                 if visible() { break }
                 surface.swipeDown()

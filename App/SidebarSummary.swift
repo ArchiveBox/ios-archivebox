@@ -21,7 +21,6 @@ struct SidebarSummary: View {
     @State private var loginKey = ""
     @State private var lastRequest = Date.distantPast
 
-    #if os(macOS)
     // Anchor each rule to its row so the lines follow the optional crawl
     // and stay between the labels when the text size changes.
     private var rule: some View {
@@ -30,7 +29,6 @@ struct SidebarSummary: View {
             .padding(.horizontal, -12)
             .offset(y: 3)
     }
-    #endif
 
     private var credentials: String {
         "\(settings.verifiedServer?.absoluteString ?? "")\n\(settings.verifiedToken ?? "")"
@@ -53,18 +51,14 @@ struct SidebarSummary: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .foregroundStyle(hoveringActivity ? Color.accentColor : Color.primary)
-                #if os(macOS)
                 .background(alignment: .bottom) { rule }
-                #endif
                 if let crawl = progress?.active_crawls.sorted(by: {
                     if ($0.status == "started") != ($1.status == "started") { return $0.status == "started" }
                     return ($0.started ?? "") > ($1.started ?? "")
                 }).first {
                     Text(crawl.label).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).padding(.leading, 22)
-                        #if os(macOS)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(alignment: .bottom) { rule }
-                        #endif
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "internaldrive").frame(width: 16, alignment: .leading)
@@ -75,10 +69,8 @@ struct SidebarSummary: View {
                 // Keep the line's measured height while the first sample loads.
                 .opacity(progress?.collection == nil ? 0 : 1)
                 .accessibilityHidden(progress?.collection == nil)
-                #if os(macOS)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(alignment: .bottom) { rule }
-                #endif
                 #if os(iOS)
                 phoneConnection
                 #else
@@ -98,14 +90,6 @@ struct SidebarSummary: View {
         }
         .buttonStyle(.plain)
         .disabled(settings.verifiedServer == nil)
-        #if os(iOS)
-        // Keep the backdrop opaque when the button's disabled style dims its label.
-        .background {
-            if compactHome {
-                RoundedRectangle(cornerRadius: 12).fill(Color("SidebarStatusBackground"))
-            }
-        }
-        #else
         // Draw the fold into the paper so it stays clear of the latency label
         // and the entire note remains one accessible Activity button.
         .background {
@@ -127,9 +111,8 @@ struct SidebarSummary: View {
             .shadow(color: .brown.opacity(0.2), radius: 2, y: 1)
         }
         .environment(\.colorScheme, .light)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        #endif
+        .padding(.horizontal, compactHome ? 0 : 10)
+        .padding(.vertical, compactHome ? 0 : 8)
         .onHover { hoveringActivity = $0 }
         .help(failure ?? "Open live progress. Updates every five seconds while this sidebar is active. Collection size is based on stored archive files.")
         .accessibilityHint("Open live progress")

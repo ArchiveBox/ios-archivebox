@@ -354,11 +354,12 @@ import UIKit
         webPage.uiDelegate = routing
         webPage.allowsBackForwardNavigationGestures = true
         #if os(iOS)
-        let headerColor = UIColor(red: 165.0 / 255, green: 28.0 / 255, blue: 80.0 / 255, alpha: 1)
+        // The native header owns the top inset. Keep the page neutral while
+        // WebKit waits for the first document to paint.
         webPage.isOpaque = false
-        webPage.backgroundColor = headerColor
-        webPage.underPageBackgroundColor = headerColor
-        webPage.scrollView.backgroundColor = headerColor
+        webPage.backgroundColor = .systemBackground
+        webPage.underPageBackgroundColor = .systemBackground
+        webPage.scrollView.backgroundColor = .systemBackground
         webPage.scrollView.bounces = false
         webPage.scrollView.contentInsetAdjustmentBehavior = .never
         #endif

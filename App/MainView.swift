@@ -27,14 +27,16 @@ struct MainView: View {
     @State private var openingAdd = false
     @State private var addPage: PageSession?
     @State private var reloadIDs: [Screen: UUID] = [:]
+    // Use the preferred column for compact navigation. Forcing detailOnly
+    // there also hides the sidebar when the window becomes wide again.
     @State private var compactColumn: NavigationSplitViewColumn = .detail
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var archiveNavigation = ArchiveNavigation.shared
     @State private var searchQuery = ""
-    #if os(macOS)
     @Environment(\.colorScheme) private var colorScheme
     // Editing the field must not navigate the results page until Return.
     @State private var searchText = ""
+    #if os(macOS)
     @State private var searchField = NSTextField()
     @State private var searchWidth: CGFloat = 180
     @State private var searchFocused = false
@@ -58,11 +60,7 @@ struct MainView: View {
             case .activity: ("Activity", "arrow.down.circle", "admin/activity/")
             case .crawls: ("Crawl Jobs", "point.3.connected.trianglepath.dotted", "admin/crawls/crawl/")
             case .schedules: ("Scheduled Crawls", "calendar.badge.clock", "admin/crawls/crawlschedule/")
-            #if os(macOS)
             case .snapshots: ("Library", "books.vertical", "admin/core/snapshot/grid/")
-            #else
-            case .snapshots: ("Snapshots", "building.columns", "admin/core/snapshot/grid/")
-            #endif
             case .results: ("Archive Results", "doc.richtext", "admin/core/archiveresult/")
             case .tags: ("Tags", "tag", "admin/core/tag/")
             case .domains: ("Domains", "globe", "admin/domains/")
@@ -223,22 +221,16 @@ struct MainView: View {
             guard let route = archiveNavigation.route else { return }
             switch route {
             case .search(let query):
-                #if os(macOS)
                 if query.isEmpty {
+                    #if os(macOS)
                     focusArchiveSearch()
+                    #else
+                    openArchiveSearch()
+                    #endif
                 } else {
                     searchText = query
                     submitSearch()
                 }
-                #else
-                if query.isEmpty {
-                    openArchiveSearch()
-                } else {
-                    searchQuery = query
-                    focusSearch = nil
-                    activate(.search)
-                }
-                #endif
             case .add: openAdd()
             case .snapshot(let server, let id):
                 do {
@@ -286,9 +278,6 @@ struct MainView: View {
             cancelOpeningAdd()
             select(.admin)
             compactColumn = .detail
-            #if os(iOS)
-            columnVisibility = .detailOnly
-            #endif
         }
         .onChange(of: selection) { _, screen in
             if focusSearch != screen { focusSearch = nil }
@@ -296,8 +285,8 @@ struct MainView: View {
         .onChange(of: settings.verifiedServer) { old, new in
             if old != nil && old != new {
                 snapshotDestination = nil; searchQuery = ""
-                #if os(macOS)
                 searchText = ""
+                #if os(macOS)
                 backHistory.removeAll()
                 forwardHistory.removeAll()
                 #endif
@@ -361,15 +350,20 @@ struct MainView: View {
                     #endif
                 }
                 else if !screen.isHelp && screen != .admin && !settings.tokenText.isEmpty && settings.verifiedToken == nil {
-                    ContentUnavailableView {
-                        Label("Couldn’t connect", systemImage: "network")
-                    } description: {
-                        Text(settings.tokenError ?? settings.serverError ?? "Checking your saved connection…")
-                    } actions: {
-                        if let saved = settings.rememberedServers.first(where: { $0.id == settings.server_id }) {
-                            Button("Reconnect") { settings.useRememberedServer(saved) }
-                                .disabled(settings.busy)
+                    if let error = settings.tokenError ?? settings.serverError {
+                        ContentUnavailableView {
+                            Label("Couldn’t connect", systemImage: "network")
+                        } description: {
+                            Text(error)
+                        } actions: {
+                            if let saved = settings.rememberedServers.first(where: { $0.id == settings.server_id }) {
+                                Button("Reconnect") { settings.useRememberedServer(saved) }
+                                    .disabled(settings.busy)
+                            }
                         }
+                    } else {
+                        // A saved connection waits for validation before busy becomes true.
+                        connecting
                     }
                 }
                 else {
@@ -480,8 +474,10 @@ struct MainView: View {
             .toolbar(screen == .settings ? .visible : .hidden, for: .navigationBar)
             .background {
                 if screen != .settings {
-                    detailHeaderColor
-                        .ignoresSafeArea(.container, edges: .top)
+                    // Tint only the status bar. Connection and loading states
+                    // can be visible before the web page covers the detail pane.
+                    Color(uiColor: .systemBackground)
+                        .background(detailHeaderColor.ignoresSafeArea(.container, edges: .top))
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -501,6 +497,10 @@ struct MainView: View {
             #endif
         }
         #if os(iOS)
+        // A live size-class change otherwise restores the system navigation
+        // bar over the web header. Keep selection and cached pages in MainView
+        // while SwiftUI reconstructs just the split view for the new width.
+        .id(horizontalSizeClass)
         // Record the split view's actual response to a tap when UI automation cannot reach the sidebar.
         .onChange(of: compactColumn) { _, value in
             NSLog("ArchiveBox sidebar compact changed: %@", String(describing: value))
@@ -513,34 +513,37 @@ struct MainView: View {
         #endif
     }
 
-    private var isTabletSidebar: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad
-        #else
-        false
-        #endif
-    }
-
     private var sidebarRailInsets: EdgeInsets? {
-        isTabletSidebar ? EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6) : nil
+        #if os(iOS)
+        EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 16)
+        #else
+        nil
+        #endif
     }
 
     private var sidebarColumn: some View {
         Group {
             #if os(iOS)
             if usesPhoneHome {
-                sidebarList
-                    .contentMargins(.top, 0, for: .scrollContent)
-                    .listSectionSpacing(.compact)
-                    .safeAreaInset(edge: .top, spacing: 0) { phoneHomeHeader }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { phoneHomeActions }
+                // Keep the list viewport between the fixed controls. With
+                // safeAreaInset a partly visible Settings row could receive
+                // focus under Search and send a tap to the wrong button.
+                VStack(spacing: 0) {
+                    phoneHomeHeader
+                    sidebarList
+                        .listStyle(.plain)
+                        .listRowSpacing(2)
+                        .contentMargins(.top, 0, for: .scrollContent)
+                        .contentMargins(.horizontal, 16, for: .scrollContent)
+                    phoneHomeActions
+                }
             } else {
                 // The rail owns its footer; the scrolling viewport ends above it.
                 VStack(spacing: 0) {
                     sidebarList
-                        .contentMargins(.horizontal, isTabletSidebar ? 4 : nil, for: .scrollContent)
-                    Divider()
-                    sidebarSummary().background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
+                        .listStyle(.sidebar)
+                        .contentMargins(.horizontal, 10, for: .scrollContent)
+                    sidebarSummary()
                 }
             }
             #else
@@ -562,31 +565,65 @@ struct MainView: View {
                 .accessibilityIdentifier("sidebar.add")
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                sidebarList
-                    .scrollContentBackground(.hidden)
+                sidebarList.listStyle(.sidebar)
                 sidebarSummary()
             }
-            .background(Color("SidebarStatusBackground").opacity(0.94))
             #endif
         }
+        .background(Color("SidebarStatusBackground").opacity(0.94))
         #if os(iOS)
-        .navigationTitle(isTabletSidebar ? "" : "ArchiveBox")
+        .navigationTitle(usesPhoneHome ? "ArchiveBox" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(usesPhoneHome || alignsTabletWebHeader ? .hidden : .automatic, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             if alignsTabletWebHeader {
                 // One-line embedded admin headers use a 44px border box.
-                tabletSidebarTitle
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(detailHeaderColor.ignoresSafeArea(edges: .top))
+                HStack(spacing: 0) {
+                    Button {
+                        withAnimation { columnVisibility = .detailOnly }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide Sidebar")
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                        TextField("Search archive", text: $searchText,
+                                  prompt: Text("Search archive").foregroundStyle(Self.cream.opacity(0.9)))
+                            .textFieldStyle(.plain)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .onSubmit(submitSearch)
+                            .accessibilityIdentifier("sidebar.search")
+                        if !searchText.isEmpty {
+                            Button { searchText = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .accessibilityLabel("Clear search")
+                        }
+                    }
+                    .font(.subheadline)
+                    .tint(Self.cream)
+                    .disabled(settings.verifiedServer == nil)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 32)
+                    .background(.black.opacity(0.18), in: Self.controlShape)
+                    .padding(.trailing, 10)
+                }
+                .foregroundStyle(Self.cream)
+                .frame(height: 44)
+                .background(Self.bookcloth)
+                .background(detailHeaderColor.ignoresSafeArea(edges: .top))
             }
         }
         .toolbar {
-            if isTabletSidebar && !alignsTabletWebHeader {
+            if !usesPhoneHome && !alignsTabletWebHeader {
                 ToolbarItem(placement: .principal) {
-                    tabletSidebarTitle
+                    sidebarTitle
+                        .accessibilityIdentifier("sidebar.title")
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -626,26 +663,21 @@ struct MainView: View {
         List {
             if usesPhoneHome {
                 sidebarSummary(compactHome: true)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 10, trailing: 8))
                     .listRowBackground(Color.clear)
-                Section("Collection") { rows([.crawls, .snapshots, .tags, .schedules, .results, .domains, .importers, .agent]) }
             } else {
                 serverSwitcher.listRowInsets(sidebarRailInsets)
                 #if os(iOS)
-                sidebarSearch.listRowInsets(sidebarRailInsets)
-                rows([.add, .agent])
-                Section("Collection") { rows([.snapshots, .crawls, .schedules, .results, .tags, .domains, .importers]) }
-                #else
-                rows([.agent])
-                Section("Collection") { rows([.snapshots, .importers, .domains, .personas, .schedules, .crawls, .tags]) }
+                if !alignsTabletWebHeader {
+                    sidebarSearch.listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                }
+                rows([.add])
                 #endif
             }
+            rows([.agent])
+            Section("Collection") { rows([.snapshots, .importers, .domains, .personas, .schedules, .crawls, .tags]) }
             Section {
-                #if os(macOS)
                 rows([.users, .keys, .webhooks, .processes, .machines, .interfaces, .binaries, .plugins, .workers, .results, .logs])
-                #else
-                rows([.users, .personas, .keys, .webhooks, .processes, .machines, .interfaces, .binaries, .plugins, .workers, .logs])
-                #endif
             } header: {
                 Button { activate(.admin) } label: {
                     HStack { Text("Admin"); Image(systemName: "arrow.up.right").imageScale(.small) }
@@ -653,14 +685,14 @@ struct MainView: View {
                 .buttonStyle(.plain).disabled(settings.verifiedServer == nil)
                 .accessibilityLabel("Admin home").accessibilityIdentifier("sidebar.admin")
             }
-            #if os(macOS)
             Section("Help") { rows([.docs, .extensionSource, .github, .bugs, .forum]) }
-            #else
-            Section("Help") { rows([.github, .docs, .bugs, .forum, .extensionSource]) }
-            #endif
             Section { rows([.settings]) }
         }
-        .listStyle(.sidebar)
+        #if os(iOS)
+        .listSectionSpacing(.compact)
+        .environment(\.defaultMinListRowHeight, 44)
+        #endif
+        .scrollContentBackground(.hidden)
         .accessibilityIdentifier("sidebar")
     }
 
@@ -717,10 +749,8 @@ struct MainView: View {
 
     private func pageSession(for screen: Screen, url: URL) -> PageSession {
         var key = "\(screen.rawValue)-\(url)"
-        #if os(macOS)
         // Each submission gets a reload ID, so reuse one WebView for all toolbar queries.
         if screen == .search { key = screen.rawValue }
-        #endif
         return pages.page(for: key, baseURL: settings.displayedBaseURL,
                           server: settings.verifiedServer, token: settings.verifiedToken)
     }
@@ -733,7 +763,6 @@ struct MainView: View {
         #endif
     }
 
-    #if os(macOS)
     private static let maroon = Color(red: 0.40, green: 0.08, blue: 0.13)
     private static let manila = Color(red: 0.96, green: 0.81, blue: 0.53)
     private static let cream = Color(red: 1, green: 0.97, blue: 0.88)
@@ -742,6 +771,9 @@ struct MainView: View {
 
     @ViewBuilder private func sidebarRowBackground(_ screen: Screen) -> some View {
         if selection == screen {
+            #if os(iOS)
+            Self.controlShape.fill(Self.maroon)
+            #else
             // Cut the notch from the ribbon itself so the material shows through.
             GeometryReader { geometry in
                 let width = geometry.size.width
@@ -757,6 +789,7 @@ struct MainView: View {
                 .fill(LinearGradient(colors: [Self.maroon, detailHeaderColor], startPoint: .leading, endPoint: .trailing))
             }
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6))
+            #endif
         } else if screen == .snapshots {
             // Keep Library distinct even when another section is selected.
             Self.controlShape.fill(Self.manila.opacity(0.22))
@@ -776,6 +809,7 @@ struct MainView: View {
         }
     })
 
+    #if os(macOS)
     private var currentPage: PageSession? {
         displayedPage?.screen == selection ? displayedPage?.session : nil
     }
@@ -842,13 +876,16 @@ struct MainView: View {
         // AppKit can transfer focus directly from the web page to the field editor.
         if searchField.isEnabled { searchField.selectText(nil) }
     }
+    #endif
 
     private func submitSearch() {
+        focusSearch = nil
         searchQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         reloadIDs[.search] = UUID()
         activate(.search, reloadIfSelected: false)
     }
-    #else
+
+    #if os(iOS)
     private func openArchiveSearch() {
         // Keep the server's current form and its folder, tag, domain, and
         // filter-panel selections when the user returns to the sidebar.
@@ -880,9 +917,9 @@ struct MainView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .frame(minHeight: 44)
-                .background(.quaternary, in: Capsule())
+                .background(Color.primary.opacity(0.07), in: Self.controlShape)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -891,20 +928,19 @@ struct MainView: View {
     }
 
     private var alignsTabletWebHeader: Bool {
-        // Only a persistent iPad rail sits beside the embedded admin header.
+        // Only a persistent sidebar sits beside the embedded admin header.
         // Settings, Activity and the dedicated replay header retain their own chrome.
-        isTabletSidebar && horizontalSizeClass == .regular && columnVisibility != .detailOnly
+        horizontalSizeClass == .regular && columnVisibility != .detailOnly
             && selection != nil && selection != .settings && selection != .activity
             && !(selection == .snapshots && snapshotDestination != nil)
     }
 
-    private var tabletSidebarTitle: some View {
+    private var sidebarTitle: some View {
         Text("ArchiveBox")
             .font(.headline)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("sidebar.title")
     }
 
     private var showsDetailBack: Bool {
@@ -925,33 +961,24 @@ struct MainView: View {
             .frame(width: 44, height: 44)
     }
 
-    private var phoneHomeBrand: some View {
-        HStack(spacing: 8) {
-            Image("BrandLogo")
-                .resizable().scaledToFit().frame(width: 28, height: 28)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .accessibilityHidden(true)
-            Text("ArchiveBox")
-                .font(.headline.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-                .layoutPriority(1)
-        }
-    }
-
     private var phoneHomeHeader: some View {
         HStack(spacing: 8) {
-            phoneHomeBrand
+            Image(systemName: "archivebox.fill")
+                .symbolRenderingMode(.hierarchical)
+                .accessibilityHidden(true)
+            sidebarTitle.layoutPriority(1)
             if settings.quickSwitchServers.count > 1 {
                 Spacer(minLength: 8)
                 serverSwitcher.font(.subheadline)
             }
         }
         .frame(maxWidth: .infinity, alignment: settings.quickSwitchServers.count > 1 ? .leading : .center)
-        .foregroundStyle(.white)
-        .tint(.white)
+        .foregroundStyle(Self.cream)
+        .tint(Self.cream)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color.accentColor.ignoresSafeArea(edges: .top))
+        .background(Self.bookcloth)
+        .background(Self.maroon.ignoresSafeArea(edges: [.top, .horizontal]))
     }
 
     private var phoneHomeActions: some View {
@@ -963,12 +990,12 @@ struct MainView: View {
                     Text(openingAdd ? "Opening…" : "Add")
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Self.maroon)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 44, minHeight: 44)
-                .background(Color.accentColor, in: Capsule())
+                .background(Self.manila.gradient, in: Self.controlShape)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(openingAdd ? "Cancel" : "Add URLs")
@@ -985,6 +1012,7 @@ struct MainView: View {
         ForEach(screens, id: \.self) { screen in
             let title = screen.info.title
             let cancelling = screen == .add && openingAdd
+            let iconColor = colorScheme == .dark ? Self.manila : Self.maroon
             Button {
                 if cancelling { cancelOpeningAdd() }
                 else if screen == .add { openAdd() }
@@ -992,36 +1020,32 @@ struct MainView: View {
             } label: {
                 Label {
                     Text(cancelling ? "Opening Add URLs…" : title)
-                        #if os(macOS)
-                        // The Mac sidebar label style overrides weight inherited from Label.
-                        .bold(screen == .snapshots)
-                        .foregroundStyle(selection == screen ? Self.cream : Color.primary)
-                        #endif
+                        .bold(screen == .snapshots || screen == .add)
+                        .foregroundStyle(selection == screen ? Self.cream : screen == .add ? iconColor : Color.primary)
                 } icon: {
-                    Image(systemName: cancelling ? "xmark" : screen.info.icon)
-                        #if os(macOS)
-                        .foregroundStyle(selection == screen ? Self.powderBlue : (colorScheme == .dark ? Self.manila : Self.maroon))
-                        #endif
+                    Image(systemName: cancelling ? "xmark" : screen == .add ? "plus.circle.fill" : screen.info.icon)
+                        .foregroundStyle(selection == screen ? Self.powderBlue : iconColor)
                 }
                 #if os(macOS)
                 .font(screen == .snapshots ? .body : nil)
                 .frame(minHeight: screen == .snapshots ? 32 : 28)
                 #else
-                .fontWeight(screen == .snapshots ? .semibold : .regular)
+                .frame(minHeight: 44)
                 #endif
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
                 .listRowInsets(sidebarRailInsets)
-                #if os(macOS)
+                #if os(iOS)
+                .listRowSeparator(.hidden)
+                #endif
                 .listRowBackground(
                     sidebarRowBackground(screen)
+                        #if os(macOS)
                         .padding(.horizontal, 10)
+                        #endif
                         .padding(.vertical, 2)
                 )
-                #else
-                .listRowBackground(selection == screen ? Color.accentColor.opacity(0.18) : Color.clear)
-                #endif
                 .accessibilityAddTraits(selection == screen ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.\(screen.rawValue)")
                 .accessibilityHint(cancelling ? "Cancel" : screen.isHelp ? "Opens in your browser" : "Shows \(title)")
@@ -1104,11 +1128,6 @@ struct MainView: View {
         }
         select(screen)
         compactColumn = .detail
-        #if os(iOS)
-        // A compact split view needs a visibility change when returning to
-        // the menu; keep it in step with the preferred column.
-        columnVisibility = .detailOnly
-        #endif
     }
 
     private func openSnapshot(_ url: URL) {
@@ -1118,9 +1137,6 @@ struct MainView: View {
         reloadIDs[.snapshots] = UUID()
         select(.snapshots)
         compactColumn = .detail
-        #if os(iOS)
-        columnVisibility = .detailOnly
-        #endif
     }
 
     private func destination(_ screen: Screen) -> URL? {

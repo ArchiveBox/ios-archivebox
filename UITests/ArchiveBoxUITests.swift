@@ -888,11 +888,14 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(add.isHittable)
         XCTAssertTrue(progress.isHittable)
         XCTAssertFalse(app.buttons["sidebar.serverSwitcher"].exists)
-        let crawls = app.buttons["sidebar.crawls"], snapshots = app.buttons["sidebar.snapshots"], tags = app.buttons["sidebar.tags"]
-        XCTAssertEqual(crawls.label, "Crawl Jobs")
-        XCTAssertLessThan(progress.frame.maxY, crawls.frame.minY)
-        XCTAssertLessThan(crawls.frame.minY, snapshots.frame.minY)
-        XCTAssertLessThan(snapshots.frame.minY, tags.frame.minY)
+        let collection = ["snapshots", "importers", "domains", "personas", "schedules", "crawls", "tags"]
+            .map { app.buttons["sidebar." + $0] }
+        XCTAssertEqual(collection.map(\.label), ["Library", "Importers", "Domains", "Personas", "Scheduled Crawls", "Crawl Jobs", "Tags"])
+        XCTAssertLessThan(progress.frame.maxY, app.buttons["sidebar.agent"].frame.minY)
+        XCTAssertLessThan(app.buttons["sidebar.agent"].frame.minY, collection[0].frame.minY)
+        for (above, below) in zip(collection, collection.dropFirst()) {
+            XCTAssertLessThan(above.frame.minY, below.frame.minY)
+        }
         attach("iPhone home menu", app: app)
         let bottom = add.frame.maxY
         sidebar.swipeUp()
@@ -1103,6 +1106,9 @@ final class ArchiveBoxUITests: XCTestCase {
         app.open(connection.url!)
         if app.buttons["Use this server"].waitForExistence(timeout: 3) { app.buttons["Use this server"].tap() }
         if app.buttons["Allow"].exists { app.buttons["Allow"].tap() }
+        // The shorter cover display can leave the API key section below
+        // the visible form. Scroll it into view before checking its status.
+        if !app.buttons["getAPIKey"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20), app.debugDescription)
         app.terminate()
         app.launch()

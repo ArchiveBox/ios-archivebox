@@ -140,11 +140,16 @@ YAML
         "${signing[@]}" \
         ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}" \
         ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}" build-for-testing
-    fi
-    # Wait for first-boot setup/data migration, not just the simulator's Booted state.
-    xcrun simctl bootstatus "$device_id" -b
-    if [[ "$platform" == iphone && -n "${ARCHIVEBOX_IPHONE_APP:-}" ]]; then
-      xcrun simctl install "$device_id" "$ARCHIVEBOX_IPHONE_APP"
+      # Give XCTest the built app so it resolves the destination before first
+      # boot. During boot, CoreSimulator can stop listing devices to xcodebuild.
+      runs=("$output"/DerivedData/Build/Products/"${scheme}"_*.xctestrun)
+      [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]
+      plutil -remove "$scheme.UseUITargetAppProvidedByTests" "${runs[0]}"
+      plutil -insert "$scheme.DependentProductPaths.0" -string "$ARCHIVEBOX_IPHONE_APP" "${runs[0]}"
+      plutil -insert "$scheme.UITargetAppPath" -string "$ARCHIVEBOX_IPHONE_APP" "${runs[0]}"
+      plutil -insert "$scheme.UITargetAppBundleIdentifier" -string io.archivebox.ArchiveBox "${runs[0]}"
+    else
+      xcrun simctl bootstatus "$device_id" -b
     fi
     ;;
   *) echo "Unknown platform: $platform" >&2; exit 2 ;;
@@ -166,19 +171,19 @@ if [[ "$platform" == macos ]]; then
 fi
 test_args=(-destination "$destination" -resultBundlePath "$output/Capture.xcresult"
   -parallel-testing-enabled NO -only-testing:"$scheme/$class/$method")
-test_args=(-project "$project" -scheme "$scheme" -derivedDataPath "$output/DerivedData"
-  "${test_args[@]}" "${signing[@]}"
-  ARCHIVEBOX_MAC_APP="${ARCHIVEBOX_MAC_APP:-}"
-  ARCHIVEBOX_MAC_CAPTURE="${ARCHIVEBOX_MAC_CAPTURE:-}"
-  ARCHIVEBOX_SERVER_APP="${ARCHIVEBOX_SERVER_APP:-}"
-  ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}"
-  ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}")
 if [[ "$platform" == iphone && -n "${ARCHIVEBOX_IPHONE_APP:-}" ]]; then
   # Keep the xcresult and screenshot attachments, but avoid a ten-minute
   # simulator sysdiagnose after a failed UI assertion on CI.
-  test_args+=(-collect-test-diagnostics never)
+  test_args=(-xctestrun "${runs[0]}" "${test_args[@]}" -collect-test-diagnostics never)
   test_action=test-without-building
 else
+  test_args=(-project "$project" -scheme "$scheme" -derivedDataPath "$output/DerivedData"
+    "${test_args[@]}" "${signing[@]}"
+    ARCHIVEBOX_MAC_APP="${ARCHIVEBOX_MAC_APP:-}"
+    ARCHIVEBOX_MAC_CAPTURE="${ARCHIVEBOX_MAC_CAPTURE:-}"
+    ARCHIVEBOX_SERVER_APP="${ARCHIVEBOX_SERVER_APP:-}"
+    ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}"
+    ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}")
   test_action=test
 fi
 xcodebuild "${test_args[@]}" "$test_action" || {

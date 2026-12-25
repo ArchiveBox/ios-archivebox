@@ -33,6 +33,7 @@ struct MainView: View {
     // Editing the field must not navigate the results page until Return.
     @State private var searchText = ""
     @State private var searchField = NSTextField()
+    @State private var searchWidth: CGFloat = 180
     @State private var searchFocused = false
     #endif
     @State private var focusSearch: Screen?
@@ -414,6 +415,11 @@ struct MainView: View {
                 }
             }
             #if os(macOS)
+            // AppKit moves the whole toolbar into overflow if Search takes the
+            // full detail width. Leave room for the brand and Settings' Save button.
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                min(560, max(180, (geometry.size.width / 2).rounded(.down)))
+            } action: { searchWidth = $0 }
             .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -678,7 +684,8 @@ struct MainView: View {
         .buttonStyle(.plain)
         .disabled(settings.verifiedServer == nil)
         .padding(.horizontal, 14)
-        .frame(minWidth: 180, idealWidth: 420, maxWidth: 560, minHeight: 34)
+        .frame(width: searchWidth)
+        .frame(minHeight: 34)
         .glassEffect(.regular, in: .capsule)
         .overlay {
             if searchFocused {

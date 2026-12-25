@@ -146,7 +146,27 @@ jobs:
         with:
           version: '10.33.2'
       - name: Install XcodeGen
+        if: matrix.platform == 'macos'
         run: brew install xcodegen
+      # Homebrew builds both tools and the OCR dependencies from source on
+      # Intel. Use the universal XcodeGen release and conda-forge's x86_64
+      # Tesseract so the capture deadline is spent running ArchiveBox.
+      - name: Install iPhone capture tools
+        if: matrix.platform == 'iphone'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | /usr/bin/shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          curl -fsSL https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64 -o micromamba
+          echo '0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  micromamba' | /usr/bin/shasum -a 256 -c -
+          chmod +x micromamba
+          MAMBA_ROOT_PREFIX="$PWD/mamba" ./micromamba create -y -p "$PWD/ocr" -c conda-forge tesseract=5.5.5
+          # Expose only the two commands, keeping the runner's system tools.
+          ln -s "$PWD/ocr/bin/tesseract" xcodegen/bin/tesseract
+          xcodegen/bin/xcodegen --version
+          xcodegen/bin/tesseract --list-langs | grep -Fx eng
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         if: matrix.platform == 'iphone'
         with:
@@ -182,11 +202,6 @@ jobs:
         run: |
           echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           uv sync --frozen --project backend
-      # A cold Intel runner has to install the entire OCR dependency tree.
-      # Provision it before the per-binary provider deadline in abx install.
-      - name: Install Tesseract for screenshot captures
-        if: matrix.platform == 'iphone'
-        run: brew install tesseract && tesseract --version
       # Both capture lanes resolve the same pinned Chrome. Cache only the
       # provider's browser files; abx install still runs on every runner.
       - name: Reuse the pinned screenshot browser

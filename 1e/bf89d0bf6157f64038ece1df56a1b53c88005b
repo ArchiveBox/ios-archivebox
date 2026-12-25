@@ -1,0 +1,39 @@
+App/SettingsView.swift
+  s_e2d50333f2035e::t_a7e5f808478acd 625-627,635-637,642-665,669,706,715,719-732,787-790,795-877,882
+App/SetupGuide.swift
+  s_e2d50333f2035e::t_c79fa09ab1a15e 43,46,52,93,95,102,105,125-127,177,180,183,185-186,191-192,272,279,287
+MacLocalUI/LocalServer.swift
+  s_e2d50333f2035e::t_019032336baf1e 10-11,13,19-21,25,27-28,38-41,45-46,51,54-57,61-63,70-73,76,78-80,136
+MacLocalUI/LocalServerSection.swift
+  s_e2d50333f2035e::t_e1518dbc80295a 8-9,11-63,66-74
+README.md
+  s_e2d50333f2035e::t_f7a8a0b9fc2248 89,91
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_e2d50333f2035e::t_08e303848db303 441,444-448,450,682-683,687-694,696,700,703
+ServerApp/Sources/ArchiveBox.swift
+  s_e2d50333f2035e::t_34bac6eb61ed77 146-150
+ServerApp/Sources/NetworkAccess.swift
+  s_e2d50333f2035e::t_07b46768fc7030 36-37,102-121,126,139-143
+ServerApp/Sources/Runtime.swift
+  s_e2d50333f2035e::t_15fa9a42e797f5 51,81-89,95,102-131,138,218,287
+ServerApp/Sources/Settings.swift
+  s_e2d50333f2035e::t_409592be2bafd6 29-37,45-49,51-58,88-99
+ServerApp/Sources/SettingsModel.swift
+  s_e2d50333f2035e::t_44bbd8c86461cf 86-87,158,163-189,193,197,237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ebf89d0bf6157f64038ece1df56a1b53c88005b",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

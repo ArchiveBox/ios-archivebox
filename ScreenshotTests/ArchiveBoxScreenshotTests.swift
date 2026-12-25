@@ -217,7 +217,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 #endif
                 capture("snapshot-detail", app: app)
                 #if os(macOS)
-                press(app.buttons["Show Sidebar"])
+                // The collapsed toolbar can report its button as unhittable
+                // under the tooltip. Use View > Show Sidebar via SidebarCommands.
+                app.typeKey("s", modifierFlags: [.command, .control])
                 XCTAssertTrue(app.buttons["Hide Sidebar"].waitForExistence(timeout: 5))
                 app.typeKey("n", modifierFlags: .command)
                 let draft = app.webViews.textViews["URLs:"].firstMatch

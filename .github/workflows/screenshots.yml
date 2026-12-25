@@ -161,7 +161,9 @@ jobs:
           curl -fsSL https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64 -o micromamba
           echo '0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  micromamba' | /usr/bin/shasum -a 256 -c -
           chmod +x micromamba
-          MAMBA_ROOT_PREFIX="$PWD/mamba" ./micromamba create -y -p "$PWD/ocr" -c conda-forge tesseract=5.5.5
+          # The standalone libcurl in micromamba needs the runner's proxy CA explicitly.
+          MAMBA_ROOT_PREFIX="$PWD/mamba" ./micromamba create --ssl-verify "${SSL_CERT_FILE:?}" \
+            -y -p "$PWD/ocr" -c conda-forge tesseract=5.5.5
           # Expose only the two commands, keeping the runner's system tools.
           ln -s "$PWD/ocr/bin/tesseract" xcodegen/bin/tesseract
           xcodegen/bin/xcodegen --version

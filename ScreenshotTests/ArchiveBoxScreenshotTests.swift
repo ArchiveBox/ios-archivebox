@@ -1047,7 +1047,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let extensionButton = action.exists ? action : browser.cells["ArchiveBox"].firstMatch
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 10), browser.debugDescription)
         press(extensionButton)
-        let allow = browser.buttons["AllowForOneDayButton"].firstMatch
+        // Safari 26 exposes the one-day action by label alone. Query it
+        // again after Sync because host access is a separate permission.
+        let allow = browser.buttons.matching(NSPredicate(
+            format: "identifier == 'AllowForOneDayButton' OR label == 'Allow for One Day'")).firstMatch
         if allow.waitForExistence(timeout: 3) { press(allow) }
         // Opening the current popup saves the actual page. Do not publish an
         // empty extension host or a success state from a previous navigation.
@@ -1061,8 +1064,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             XCTAssertTrue(sync.waitForExistence(timeout: 10), browser.debugDescription)
             XCTAssertTrue(sync.isEnabled, browser.debugDescription)
             press(sync)
-            let serverPermission = browser.buttons["AllowForOneDayButton"].firstMatch
-            if serverPermission.waitForExistence(timeout: 3) { press(serverPermission) }
+            if allow.waitForExistence(timeout: 3) { press(allow) }
             XCTAssertTrue(remoteCopy.waitForExistence(timeout: 30), browser.debugDescription)
             // Reopen the popup so its initial persona lookup uses the newly
             // granted host permission as it would on the next normal visit.

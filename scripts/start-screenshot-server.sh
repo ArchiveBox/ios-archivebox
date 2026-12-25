@@ -63,13 +63,6 @@ assert config.SEARCH_BACKEND_SONIC_ENABLED is False, "This collection uses SQLit
 abx install opencode --binproviders=env,pnpm
 # Install the full enabled plugin set so product screenshots show complete captures.
 abx install
-if [[ -n "${ARCHIVEBOX_IPHONE_APP:-}" && "$(uname -m)" == x86_64 ]]; then
-    # On the Intel simulator host Chrome stopped responding during SingleFile
-    # and the next URL inherited a dead browser. Use software rasterization
-    # on this VM and give each capture its own browser lifetime.
-    export CHROME_ARGS_EXTRA='["--disable-gpu","--num-raster-threads=1"]'
-    export CHROME_ISOLATION=snapshot
-fi
 # Capture real public pages so the gallery shows useful saved content and its outputs.
 abx add --depth=0 --tag=space,science \
     https://science.nasa.gov/mission/voyager/spacecraft/ \

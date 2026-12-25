@@ -235,6 +235,21 @@ jobs:
         with:
           python-version: '3.13'
       - *install
+      - name: Build the shipped Library assets
+        working-directory: ${{ runner.temp }}
+        env:
+          DJANGO_SETTINGS_MODULE: archivebox.core.settings
+        run: |
+          # Source checkouts serve each stylesheet and script separately.
+          # Use the Docker build's bundles so WebKit needn't queue those
+          # requests behind one another on the single HTTP worker.
+          backend="$GITHUB_WORKSPACE/backend"
+          cd "$(mktemp -d)"
+          package=$(uv run --no-sync --project "$backend" python -c 'import archivebox, pathlib; print(pathlib.Path(archivebox.__file__).parent)')
+          uv run --no-sync --project "$backend" python -m archivebox.core.static_asset_build static.json
+          install -m 0644 snapshot-list.css snapshot-list.js "$package/templates/static/"
+          install -m 0644 static.json "$package/STATIC_CACHE_KEY.json"
+          uv run --no-sync --project "$backend" python -c 'import django; django.setup(); from archivebox.core.static_asset_build import has_snapshot_list_assets; assert has_snapshot_list_assets()'
       - uses: actions/download-artifact@v4
         with:
           name: gallery-snapshots

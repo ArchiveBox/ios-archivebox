@@ -652,25 +652,13 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let back = embedded.exists ? embedded : app.navigationBars.buttons.firstMatch
             XCTAssertTrue(back.exists, app.debugDescription)
             press(back)
-            // The sidebar can become hittable before Passwords finishes
-            // presenting. Only this credential-view exit can trigger it;
-            // settle that optional presentation before tapping a sidebar row.
+            // Passwords starts presenting when the credentials view leaves
+            // the hierarchy. On a freshly booted phone this can happen after
+            // Back returns. First observe the destination, then check the sheet
+            // in its own process before requiring unobstructed controls.
+            XCTAssertTrue(sidebar.waitForExistence(timeout: 5), app.debugDescription)
             declinePasswordPrompt(waitForPresentation: leavingConnectionSettings)
-            // Notifications can delay Passwords until after the sidebar first
-            // appears. Observe both transitions under one deadline; Back is
-            // tapped only once. Keep gestures outside XCTest's wait predicates.
-            let deadline = ProcessInfo.processInfo.systemUptime + 5
-            repeat {
-                let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    self.savePasswordPromptIsVisible(in: app) || sidebarVisible()
-                }, object: nil)
-                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed)
-                // Resolving a visible system sheet is separate from waiting
-                // for it to appear; the sidebar query can use most of that wait.
-                declinePasswordPrompt()
-                if sidebarVisible() { return }
-            } while ProcessInfo.processInfo.systemUptime < deadline
-            XCTFail("Returning from Settings must reveal the sidebar")
+            XCTAssertTrue(sidebarVisible(), app.debugDescription)
         }
         #endif
     }

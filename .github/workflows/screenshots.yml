@@ -73,7 +73,7 @@ jobs:
           xcodebuild -project ArchiveBox.xcodeproj -scheme ArchiveBox \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/screenshots/iphone-build/DerivedData \
-            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
           app=build/screenshots/iphone-build/DerivedData/Build/Products/Debug-iphonesimulator/ArchiveBox.app
           test -d "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" build/screenshots/iphone-build/ArchiveBox.app.zip
@@ -84,8 +84,71 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # SingleFile stalls on Intel, while the iOS Simulator exhausts a standard
+  # 7 GB ARM Mac. Archive the public pages once on ARM, independently of signing.
+  snapshots:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/testflight-'))
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BACKEND_REVISION: ${{ needs.changes.outputs.backend }}
+    steps:
+      - &proxy
+        name: Set up archivebox-proxy
+        if: >-
+          github.repository == 'ArchiveBox/ios-archivebox' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        # Cache signed release assets with their redirects so later jobs can replay both.
+        uses: ArchiveBox/monorepo/.github/actions/setup-archivebox-proxy@8d20a393beded1e1424e23215a4be121f9975b0f
+        with:
+          proxy: ${{ vars.ARCHIVEBOX_PROXY_TAILNET_URL }}
+          ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
+          tailscale-tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
+          tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
+          tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
+          browser: 'true'
+
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.33.2'
+      - &backend
+        uses: actions/checkout@v4
+        with:
+          repository: ArchiveBox/ArchiveBox
+          ref: ${{ env.BACKEND_REVISION }}
+          path: backend
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - &install
+        name: Install the real ArchiveBox server
+        run: |
+          echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
+          uv sync --frozen --project backend
+      - name: Reuse the pinned screenshot browser
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Application Support/abx/lib/puppeteer/cache/chrome
+          key: native-gallery-chrome-v1-${{ runner.os }}-26-${{ runner.arch }}-${{ hashFiles('backend/uv.lock') }}
+      - name: Capture and verify the two public pages
+        env:
+          SCREENSHOT_EXPORT: ${{ runner.temp }}/snapshots.tar
+        run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-snapshots
+          path: ${{ runner.temp }}/snapshots.tar
+          if-no-files-found: error
+          retention-days: 1
+
   capture:
-    needs: [changes, build-macos]
+    needs: [changes, build-macos, snapshots]
     # The signed build owns the TestFlight environment. Keeping signing
     # credentials out of capture also lets it use the main-branch OIDC subject.
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/testflight-')
@@ -104,24 +167,11 @@ jobs:
       matrix:
         # Server companion screenshots are captured locally with capture-app-screenshots.sh.
         platform: [iphone, macos]
-    # The Intel browser stalls in SingleFile on both gallery pages.
-    # Complete the same ARM captures before booting the memory-heavy Simulator.
-    runs-on: macos-26
+    # The standard Intel runner has 14 GB for Simulator, WebKit and the server.
+    runs-on: ${{ matrix.platform == 'iphone' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
-      - name: Set up archivebox-proxy
-        if: >-
-          github.repository == 'ArchiveBox/ios-archivebox' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        # Cache signed release assets with their redirects so later jobs can replay both.
-        uses: ArchiveBox/monorepo/.github/actions/setup-archivebox-proxy@8d20a393beded1e1424e23215a4be121f9975b0f
-        with:
-          proxy: ${{ vars.ARCHIVEBOX_PROXY_TAILNET_URL }}
-          ca: ${{ vars.ARCHIVEBOX_PROXY_CA }}
-          tailscale-tags: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_TAGS }}
-          tailscale-client-id: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_CLIENT_ID }}
-          tailscale-audience: ${{ vars.ARCHIVEBOX_PROXY_TAILSCALE_AUDIENCE }}
-          browser: 'true'
+      - *proxy
 
       - uses: actions/checkout@v4
         with:
@@ -146,7 +196,17 @@ jobs:
         with:
           version: '10.33.2'
       - name: Install XcodeGen
+        if: matrix.platform == 'macos'
         run: brew install xcodegen
+      - name: Install prebuilt XcodeGen on Intel
+        if: matrix.platform == 'iphone'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | /usr/bin/shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          xcodegen/bin/xcodegen --version
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@v4
         if: matrix.platform == 'iphone'
         with:
@@ -169,30 +229,18 @@ jobs:
         run: |
           ditto -x -k build/screenshots/macos-app/ArchiveBox.app.zip build/screenshots/macos-app
           echo "ARCHIVEBOX_MAC_APP=$GITHUB_WORKSPACE/build/screenshots/macos-app/ArchiveBox.app" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
-        with:
-          repository: ArchiveBox/ArchiveBox
-          ref: ${{ env.BACKEND_REVISION }}
-          path: backend
-          persist-credentials: false
+      - *backend
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: '3.13'
-      - name: Install the real ArchiveBox server
-        run: |
-          echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
-          uv sync --frozen --project backend
-      # Both capture lanes resolve the same pinned Chrome. Cache only the
-      # provider's browser files; abx install still runs on every runner.
-      - name: Reuse the pinned screenshot browser
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - *install
+      - uses: actions/download-artifact@v4
         with:
-          path: ~/Library/Application Support/abx/lib/puppeteer/cache/chrome
-          key: native-gallery-chrome-v1-${{ runner.os }}-26-${{ runner.arch }}-${{ hashFiles('backend/uv.lock') }}
-      - name: Populate and start a disposable archive
-        # Leave memory for Simulator startup on the standard Apple Silicon
-        # runner. The gallery drives a single client against this server.
+          name: gallery-snapshots
+          path: ${{ runner.temp }}
+      - name: Restore the verified snapshots and start a disposable archive
         env:
+          SCREENSHOT_IMPORT: ${{ runner.temp }}/snapshots.tar
           WEB_CONCURRENCY: '1'
         run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
       - name: Record capture provenance

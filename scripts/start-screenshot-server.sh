@@ -61,12 +61,19 @@ assert config.SEARCH_BACKEND_SQLITE_ENABLED is True, "SQLite search must be enab
 assert config.SEARCH_BACKEND_SONIC_ENABLED is False, "This collection uses SQLite search"
 '
 abx install opencode --binproviders=env,pnpm
-# Install the full enabled plugin set so product screenshots show complete captures.
-abx install
-# Capture real public pages so the gallery shows useful saved content and its outputs.
-abx add --depth=0 --tag=space,science \
-    https://science.nasa.gov/mission/voyager/spacecraft/ \
-    https://science.nasa.gov/missions/webb/nasas-webb-takes-star-filled-portrait-of-pillars-of-creation/
+if [[ -n "${SCREENSHOT_IMPORT:-}" ]]; then
+    # Restore only the archived pages into this runner's fresh collection.
+    # The API key, users, browser profiles and host tools stay on their own Mac.
+    tar -xf "$SCREENSHOT_IMPORT"
+    abx update --rescan --migrate-only
+else
+    # Install the full enabled plugin set so product screenshots show complete captures.
+    abx install
+    # Capture real public pages so the gallery shows useful saved content and its outputs.
+    abx add --depth=0 --tag=space,science \
+        https://science.nasa.gov/mission/voyager/spacecraft/ \
+        https://science.nasa.gov/missions/webb/nasas-webb-takes-star-filled-portrait-of-pillars-of-creation/
+fi
 abx manage shell --no-imports -c '
 from pathlib import Path
 from archivebox.core.models import Snapshot, ArchiveResult
@@ -82,6 +89,12 @@ for snapshot in snapshots:
     image = Path(snapshot.output_dir) / "screenshot" / "screenshot.png"
     assert image.is_file() and image.stat().st_size > 0, f"Missing screenshot image: {image}"
 '
+if [[ -n "${SCREENSHOT_EXPORT:-}" ]]; then
+    # The snapshot indexes and saved files are portable. Never export the
+    # database, credentials or collection configuration to an Actions artifact.
+    COPYFILE_DISABLE=1 tar -cf "$SCREENSHOT_EXPORT" archive/users/*/snapshots
+    exit 0
+fi
 server_pid=''
 ready=0
 complete=0

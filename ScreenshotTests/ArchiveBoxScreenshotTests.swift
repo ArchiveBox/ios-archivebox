@@ -100,15 +100,29 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Passwords suspends sidebar polling. Finish the normal Back and
         // dismissal sequence before checking Home's first live sample.
         showSidebar(app)
-        let homeReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let homeReady = {
             guard homeProgress.exists else { return false }
             let activity = homeProgress.label
             return activity.contains("active crawls") && activity.contains("snapshots ·")
                 && homeHeader.exists && homeSearch.exists && homeAdd.exists
                 && homeHeader.isHittable && homeProgress.isHittable && homeSearch.isHittable && homeAdd.isHittable
+        }
+        // Passwords can finish presenting after Home is already hittable.
+        // While it is up the app is inactive and cannot publish a sample.
+        // Observe both events within the original Home deadline, with taps
+        // outside the predicate and a separate check for real data afterward.
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        let firstEvent = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.savePasswordPromptIsVisible(in: app) || homeReady()
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [homeReady], timeout: 20), .completed,
-                       "Connected Home must show live activity, collection size, Search and Add")
+        XCTAssertEqual(XCTWaiter.wait(for: [firstEvent], timeout: 20), .completed, app.debugDescription)
+        if savePasswordPromptIsVisible(in: app) {
+            declinePasswordPrompt()
+            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in homeReady() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed,
+                           "Connected Home must show live activity, collection size, Search and Add")
+        }
+        XCTAssertTrue(homeReady(), app.debugDescription)
         XCTAssertLessThan(homeHeader.frame.midY, homeProgress.frame.minY)
         XCTAssertLessThan(homeProgress.frame.maxY, app.buttons["sidebar.crawls"].frame.midY)
         XCTAssertGreaterThan(homeSearch.frame.midY, app.frame.minY + app.frame.height * 0.75)
@@ -150,7 +164,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 XCTAssertEqual(search.value as? String, "Voyager")
                 app.typeKey(.return, modifierFlags: [])
                 let clear = app.webViews.buttons["Clear search"].firstMatch
-                XCTAssertTrue(clear.waitForExistence(timeout: 5))
+                // WebKit exposes Clear as soon as the query changes, before
+                // the filtered page can receive mouse events.
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: clear)
+                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
                 press(clear)
                 // Clear refocuses the query menu. Voyager remains in both lists
                 // but moves down a row when the unfiltered results arrive.

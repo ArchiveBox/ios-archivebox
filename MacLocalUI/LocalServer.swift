@@ -7,23 +7,25 @@ import ArchiveBoxCore
 @MainActor @Observable
 final class LocalServer {
     static let address = ServerAddress.localAPI.absoluteString
-    static let releasePage = URL(string: "https://github.com/ArchiveBox/ios-archivebox/releases")!
+    private static let bundleID = "io.archivebox.Server"
+    private static let downloadURL = URL(string: "https://github.com/ArchiveBox/ios-archivebox/releases/latest/download/ArchiveBox.Server.app.zip")!
     var busy = false
-    var message = "Runs in the menu bar. Closing the main app does not stop your server."
+    var message = ""
     var error: String?
     var progress: Double?
     var downloadRequired = false
     private var task: Task<Void, Never>?
     var installedApp: URL? {
-        // Launch Services can resolve user-installed apps outside the sandbox's
-        // home directory; ignore stale registrations after an app was removed.
-        if let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "io.archivebox.Server"),
+        // The sandbox can see a registered app in ~/Applications but cannot
+        // read its Info.plist. Ask Launch Services for the exact identifier.
+        if let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID),
            FileManager.default.fileExists(atPath: registered.appending(path: "Contents/Info.plist").path) {
             return registered
         }
+        // An unregistered app needs its own identity check before we open it.
         return [FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications/ArchiveBox Server.app"),
-         URL(fileURLWithPath: "/Applications/ArchiveBox Server.app")].first {
-            FileManager.default.fileExists(atPath: $0.appending(path: "Contents/Info.plist").path)
+                URL(fileURLWithPath: "/Applications/ArchiveBox Server.app")].first {
+            Bundle(url: $0)?.bundleIdentifier == Self.bundleID
         }
     }
 
@@ -33,44 +35,49 @@ final class LocalServer {
         task = Task {
             defer { busy = false; task = nil; progress = nil }
             do {
-                var app = installedApp
-                if app == nil {
+                let app: URL
+                if let installedApp {
+                    app = installedApp
+                } else {
                     #if DIRECT_DOWNLOAD
                     app = try await download()
                     #else
-                    downloadRequired = true
-                    NSWorkspace.shared.open(Self.releasePage)
-                    message = "Install ArchiveBox Server in Applications, then choose Run server locally again."
+                    downloadRequired = NSWorkspace.shared.open(Self.downloadURL)
+                    if !downloadRequired { error = "Couldn’t open the download in your browser. Try again." }
                     return
                     #endif
                 }
-                guard let app, Bundle(url: app)?.bundleIdentifier == "io.archivebox.Server" else {
-                    throw ArchiveBoxError.message("The installed app is not ArchiveBox Server.")
-                }
                 try Task.checkCancellation()
-                message = "Starting ArchiveBox Server…"
+                message = "Opening your archive…"
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = false
-                _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+                let running = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+                guard running.bundleIdentifier == Self.bundleID else {
+                    throw ArchiveBoxError.message("Move ArchiveBox Server to Applications, then try again.")
+                }
                 let deadline = Date().addingTimeInterval(180)
-                var failure = ""
                 while Date() < deadline {
                     try Task.checkCancellation()
+                    guard !running.isTerminated else {
+                        throw ArchiveBoxError.message("ArchiveBox Server closed. Open it again to continue.")
+                    }
                     do {
                         let server = try await ArchiveBoxClient().discoverServer(Self.address)
                         guard settings.connectionMode == .local else { return }
                         try await settings.localServerReady(server)
-                        message = "Running locally. Use Archive to create your account, then add an API key here for sharing."
                         return
                     } catch is CancellationError { throw CancellationError() }
-                    catch { failure = error.localizedDescription }
+                    catch {
+                        guard !Task.isCancelled, settings.connectionMode == .local else { return }
+                        settings.serverError = error.localizedDescription
+                    }
                     try await Task.sleep(for: .seconds(1))
                 }
-                throw ArchiveBoxError.message("The local server is not ready. Open ArchiveBox Server’s menu-bar Settings for startup details.\n\(failure)")
+                throw ArchiveBoxError.message("Your archive isn’t ready yet. Open the helper’s settings to see what needs attention.")
             } catch {
-                if Task.isCancelled || error is CancellationError {
-                    message = "Cancelled. An already launched server keeps running; quit it from its menu-bar menu."
-                } else { self.error = error.localizedDescription }
+                if !Task.isCancelled && !(error is CancellationError) {
+                    self.error = error.localizedDescription
+                }
             }
         }
     }
@@ -126,7 +133,7 @@ final class LocalServer {
         let extraction = try await ProcessCommand.runAsync(URL(fileURLWithPath: "/usr/bin/ditto"), ["-x", "-k", zip.path, expanded.path])
         guard extraction.status == 0 else { throw ArchiveBoxError.message(extraction.output) }
         let app = expanded.appending(path: "ArchiveBox Server.app")
-        guard Bundle(url: app)?.bundleIdentifier == "io.archivebox.Server" else { throw ArchiveBoxError.message("The download is not ArchiveBox Server.") }
+        guard Bundle(url: app)?.bundleIdentifier == Self.bundleID else { throw ArchiveBoxError.message("The download is not ArchiveBox Server.") }
         let signature = try await ProcessCommand.runAsync(URL(fileURLWithPath: "/usr/bin/codesign"), ["--verify", "--deep", "--strict", "-R=anchor apple generic and certificate leaf[subject.OU] = Q3VA4FKRSA", app.path])
         guard signature.status == 0 else { throw ArchiveBoxError.message("The companion does not have ArchiveBox’s expected signing identity.") }
         let assessment = try await ProcessCommand.runAsync(URL(fileURLWithPath: "/usr/sbin/spctl"), ["--assess", "--type", "execute", app.path])

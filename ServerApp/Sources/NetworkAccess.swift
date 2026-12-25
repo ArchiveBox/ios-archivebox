@@ -33,7 +33,8 @@ struct NetworkOptions: Codable, Equatable {
 /// the existing container's localhost listener and other Caddy installs stay intact.
 @MainActor final class NetworkAccess {
     private var process: Process?
-    private var log: FileHandle?
+    private var outputTask: Task<Void, Never>?
+    private var listenerReady = false
     private(set) var urls: [URL] = []
     private let runtime: Runtime
     init(runtime: Runtime) { self.runtime = runtime }
@@ -98,15 +99,31 @@ struct NetworkOptions: Codable, Equatable {
         process.environment = environment
         let logURL = directory.appending(path: "network.log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: logURL)
-        process.standardOutput = handle; process.standardError = handle
-        try process.run(); self.process = process; log = handle
+        // Read Caddy's startup event from the process itself. Its log is
+        // optional and may be unwritable or left over from an earlier launch.
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        self.process = process
+        outputTask = Task { [weak self] in
+            let log = try? FileHandle(forWritingTo: logURL)
+            defer { try? log?.close() }
+            do {
+                for try await line in output.fileHandleForReading.bytes.lines {
+                    guard !Task.isCancelled, self?.process === process else { return }
+                    if line.contains("server running") { self?.listenerReady = true }
+                    try? log?.write(contentsOf: Data((line + "\n").utf8))
+                }
+            } catch {
+                if !Task.isCancelled { NSLog("Could not read Caddy output: %@", error.localizedDescription) }
+            }
+        }
         urls = hosts.compactMap { URL(string: "\(localTLS ? "https" : "http")://\($0):\(options.port)") }
         // Wait for Caddy's real listener readiness; do not report success on spawn.
         for _ in 0..<40 {
             guard process.isRunning else { throw ArchiveBoxError.message("The network listener stopped. Another app may be using that port. See network/network.log.") }
-            let output = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
-            if output.contains("server running") { return urls }
+            if listenerReady { return urls }
             try await Task.sleep(for: .milliseconds(100))
         }
         await stop()
@@ -119,6 +136,10 @@ struct NetworkOptions: Codable, Equatable {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             await Task.detached { process.waitUntilExit() }.value
         }
-        process = nil; try? log?.close(); log = nil; urls = []
+        outputTask?.cancel()
+        outputTask = nil
+        listenerReady = false
+        process = nil
+        urls = []
     }
 }

@@ -438,12 +438,16 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
 
         #if os(macOS)
         openScreen("settings", app: app)
-        let local = app.radioButtons["Run Server Locally"]
+        let local = app.radioButtons["This Mac"]
         XCTAssertTrue(local.waitForExistence(timeout: 5), app.debugDescription)
         press(local)
-        XCTAssertTrue(app.buttons["Download ArchiveBox Server.app…"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["Download Helper App…"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["configuredBaseURL"].exists)
+        XCTAssertFalse(app.secureTextFields["apiKey"].exists)
+        XCTAssertFalse(app.buttons["network.discover"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "history.server.")).firstMatch.exists)
         capture("connection-local", app: app)
-        press(app.radioButtons["Connect to remote server"])
+        press(app.radioButtons["Another device"])
         press(app.menuBars.menuBarItems["ArchiveBox"])
         press(app.menuItems["About ArchiveBox"])
         let credits = NSPredicate(format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
@@ -675,20 +679,28 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         showSidebar(app)
         let item = app.buttons["sidebar." + id]
         #if os(macOS)
-        if id == "openActivity" {
-            // The Mac activity summary is a fixed footer.
+        if id == "openActivity" || id == "add" {
+            // The Mac activity summary and Add button sit outside the list.
             press(item)
             return
         }
-        let list = app.outlines.firstMatch
+        let list = app.outlines["sidebar"]
+        // AppKit reports a row as hittable with one pixel visible. Clicking
+        // its center in that position opens the fixed activity card instead.
+        func visible() -> Bool {
+            guard item.isHittable else { return false }
+            let row = item.frame, viewport = list.frame
+            return row.minY >= viewport.minY && row.maxY <= viewport.maxY
+        }
         for _ in 0..<6 {
-            if item.isHittable { break }
+            if visible() { break }
             list.scroll(byDeltaX: 0, deltaY: 450)
         }
         for _ in 0..<10 {
-            if item.isHittable { break }
+            if visible() { break }
             list.scroll(byDeltaX: 0, deltaY: -450)
         }
+        XCTAssertTrue(visible(), "Sidebar item is outside the visible list: \(item.debugDescription)")
         #else
         let surface = app.collectionViews["sidebar"]
         // The persistent sidebar puts Search in the header on web pages.

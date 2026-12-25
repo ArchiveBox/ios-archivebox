@@ -40,16 +40,16 @@ struct SetupGuide: View {
                     Divider()
                     VStack(alignment: .center, spacing: 12) {
                         if page == .welcome {
-                            Button("Search for nearby servers", systemImage: "wifi") { discovery = true }
+                            Button("Find a Nearby Archive", systemImage: "wifi") { discovery = true }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("setup.discover")
-                            Button("Connect to existing server") { connect() }
+                            Button("Open an Existing Archive") { connect() }
                                 .accessibilityIdentifier("setup.skip")
                             Button("Set up ArchiveBox") { page = .choices }
                                 .buttonStyle(.borderedProminent)
                                 .accessibilityIdentifier("setup.choose")
                         } else {
-                            Button("My server is ready — connect") { connect() }
+                            Button("Connect to My Archive") { connect() }
                                 .buttonStyle(.borderedProminent)
                                 .accessibilityIdentifier("setup.connect")
                         }
@@ -90,19 +90,19 @@ struct SetupGuide: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
             heading("Keep the web that matters to you.",
                     "ArchiveBox saves copies of web pages so you can revisit them after the originals change or disappear.")
-            Text("Your archive needs a home. An ArchiveBox **server** saves your pages and stores the files. You choose where it runs.")
+            Text("Choose where to keep your saved pages.")
             archiveDiagram
-            Text("This app connects to your server to save links and browse your archive from your devices. You choose where the files live and who can access them.")
+            Text("You can browse the same archive from more than one device.")
                 .foregroundStyle(.secondary)
         }
     }
 
     private var choices: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Where do you want your data to live?")
+            Text("Where do you want to save pages?")
                 .font(.title.bold()).accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 8)
-            Text("Your **server** is the device that downloads web pages and stores your archive.")
+            Text("Choose the device that will download and store your pages.")
             VStack(alignment: .leading, spacing: 8) {
                 Label("On and plugged in most of the time", systemImage: "powerplug")
                 Label(">2 GB RAM (ideally >4 GB) · >50 GB free storage", systemImage: "memorychip")
@@ -122,9 +122,9 @@ struct SetupGuide: View {
                        badge: "Recommended", description: "Connect to your Mac or another server.", action: connect)
                 #else
                 choice("This Mac", icon: "macbook", id: "local",
-                       description: "Save pages here with ArchiveBox Server.", action: useLocal)
-                choice("Remote server", icon: "server.rack", id: "remote",
-                       description: "Find a server nearby or enter its address.", action: connect)
+                       description: "Keep a copy of each saved page on this Mac.", action: useLocal)
+                choice("Another device", icon: "server.rack", id: "remote",
+                       description: "Connect to an existing archive.", action: connect)
                 #endif
             }
             Text("Set up another device")
@@ -174,22 +174,22 @@ struct SetupGuide: View {
     private var mac: some View {
         Group {
             heading("Keep your archive on a Mac",
-                    "ArchiveBox Server.app does the saving and stores the files. ArchiveBox.app is how you use the archive.")
+                    "ArchiveBox Server is a helper app that saves pages on your Mac, even after you close ArchiveBox.")
             Text("Requires an Apple Silicon Mac with macOS 26 or later. No Docker or terminal setup needed.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            detail("1. Install the server app", icon: "arrow.down.app",
+            detail("1. Install the helper app", icon: "arrow.down.app",
                    "On the Mac that will store your archive, download ArchiveBox Server.app, move it to Applications, and open it.")
             detail("2. Create your account", icon: "person.crop.circle",
-                   "Open the server’s Settings from its menu-bar icon and create an administrator account.")
-            detail("3. Connect this app", icon: "link",
-                   "Return to Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
+                   "Open ArchiveBox Server from the Mac menu bar. In Settings, create an administrator account.")
             #if os(macOS)
+            detail("3. Sign in", icon: "link",
+                   "Return to ArchiveBox and sign in with the account you just created.")
             Button("Set up on this Mac", systemImage: "desktopcomputer") { useLocal() }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .accessibilityIdentifier("setup.local")
-            Text("This opens Run Server Locally in Settings, where you can download or start the companion.")
-                .font(.caption).foregroundStyle(.secondary)
             #else
+            detail("3. Connect this app", icon: "link",
+                   "In Settings, enter your Mac’s address and choose Get Key to sign in.")
             ShareLink("Send the Mac setup guide", item: URL(string: "https://app.archivebox.io/#your-server-your-choice")!)
             Text("Open the guide on your Mac to install the companion.")
                 .foregroundStyle(.secondary)
@@ -269,14 +269,14 @@ struct SetupGuide: View {
             HStack(spacing: 12) {
                 diagramNode("Link", caption: "Share", icon: "link", color: .blue)
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                diagramNode("Server", caption: "Save a copy", icon: "externaldrive.fill", color: .orange)
+                diagramNode("ArchiveBox", caption: "Save a copy", icon: "externaldrive.fill", color: .orange)
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)
                 diagramNode("Archive", caption: "Read", icon: "books.vertical.fill", color: .teal)
             }
             VStack(spacing: 12) {
                 diagramNode("Link", caption: "Share", icon: "link", color: .blue)
                 Image(systemName: "arrow.down").foregroundStyle(.secondary)
-                diagramNode("Server", caption: "Save a copy", icon: "externaldrive.fill", color: .orange)
+                diagramNode("ArchiveBox", caption: "Save a copy", icon: "externaldrive.fill", color: .orange)
                 Image(systemName: "arrow.down").foregroundStyle(.secondary)
                 diagramNode("Archive", caption: "Read", icon: "books.vertical.fill", color: .teal)
             }
@@ -284,7 +284,7 @@ struct SetupGuide: View {
         .padding(20).frame(maxWidth: .infinity)
         .background(Color.accentColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("How it works: share a link, your server saves a copy, then open your archive in this app.")
+        .accessibilityLabel("Share a link, save a copy with ArchiveBox, then read it in your archive.")
     }
 
     private func diagramNode(_ title: String, caption: String, icon: String, color: Color) -> some View {

@@ -143,6 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+        settings.retryStartup = { [weak self] in self?.startArchiveBox() }
+        startArchiveBox()
+    }
+
+    private func startArchiveBox() {
         startup = Task {
             do {
                 try await Task.detached { [runtime] in

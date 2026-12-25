@@ -86,9 +86,9 @@ The iPhone, iPad, Mac, and [Android](https://android.archivebox.io/) apps, the [
 - ⏯️ **Pause and resume archiving** from the menu bar.
 - 🖥️ **Open the archive, watch activity, or use the built-in terminal.**
 
-1. On Mac, open **ArchiveBox.app → Connection Settings → Run Server Locally**.
+1. On Mac, open **ArchiveBox.app → Settings → This Mac**.
 2. Download and open **ArchiveBox Server.app**, then create your first administrator in its Settings.
-3. Return to the client and use **Get Key** to finish connecting.
+3. Return to ArchiveBox and choose **Sign In**.
 
 Your saved archive stays on your Mac when you quit either app.
 

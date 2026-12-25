@@ -26,9 +26,15 @@ struct SettingsView: View {
                         // visible buttons with their own enabled state.
                         HStack {
                             Spacer()
-                            Button("Restart", systemImage: "arrow.clockwise") { model.restartContainer() }
-                                .disabled(!model.runtime.ownsService || model.starting || model.managementBusy || model.restarting)
-                                .help("Restart the container using its saved settings.")
+                            if model.startupError != nil {
+                                Button("Try Again", systemImage: "arrow.clockwise") { model.retry() }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.changingCollection || model.managementBusy)
+                            } else {
+                                Button("Restart", systemImage: "arrow.clockwise") { model.restartContainer() }
+                                    .disabled(!model.runtime.ownsService || model.starting || model.managementBusy || model.restarting)
+                                    .help("Restart the container using its saved settings.")
+                            }
                             Button("Stop & Quit", systemImage: "power") { NSApp.terminate(nil) }
                                 .help("Shut down the server and quit ArchiveBox Server.")
                         }.buttonStyle(.glass)
@@ -36,17 +42,21 @@ struct SettingsView: View {
                             Label(model.state, systemImage: model.healthy ? "checkmark.circle.fill" : "exclamationmark.circle")
                                 .foregroundStyle(model.healthy ? Color.green : Color.secondary)
                             Spacer()
-                            metric("CPU", model.cpu)
-                            Spacer()
-                            metric("Processes", model.processes)
+                            if model.ready {
+                                metric("CPU", model.cpu)
+                                Spacer()
+                                metric("Processes", model.processes)
+                            }
                         }
-                        Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
-                            memoryRow("macOS App", model.memory.app)
-                            memoryRow("Server memory", model.memory.container)
-                            memoryRow("File cache (reclaimable)", model.memory.cache, muted: true)
-                                .help("Linux can reclaim most file cache when other processes need memory.")
+                        if model.ready {
+                            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
+                                memoryRow("macOS App", model.memory.app)
+                                memoryRow("Server memory", model.memory.container)
+                                memoryRow("File cache (reclaimable)", model.memory.cache, muted: true)
+                                    .help("Linux can reclaim most file cache when other processes need memory.")
+                            }
+                            if let error = model.memory.error { Text(error).font(.caption).foregroundStyle(.secondary) }
                         }
-                        if let error = model.memory.error { Text(error).font(.caption).foregroundStyle(.secondary) }
                         if model.starting || model.restarting {
                             VStack(alignment: .leading, spacing: 8) {
                                 StartupProgressView()
@@ -75,7 +85,18 @@ struct SettingsView: View {
                             }
                         }
                         if !model.detail.isEmpty {
-                            Text(model.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(model.detail).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                        if let failure = model.startupError, failure != model.detail {
+                            DisclosureGroup("Details") {
+                                ScrollView {
+                                    Text(verbatim: failure)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(maxHeight: 180)
+                            }
                         }
                         Divider()
                         ServerUpdateView()

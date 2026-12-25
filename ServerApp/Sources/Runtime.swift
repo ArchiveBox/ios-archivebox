@@ -48,11 +48,7 @@ final class Runtime: Sendable {
                 _ = try FileManager.default.contentsOfDirectory(atPath: profile.source)
             } catch {
                 let message = "Allow ArchiveBox Server access to \(profile.source) in System Settings → Privacy & Security → Files & Folders, then restart ArchiveBox Server. macOS denied browser profile access: \(error.localizedDescription)"
-                if let log = try? FileHandle(forWritingTo: home.appendingPathComponent("desktop.log")) {
-                    log.seekToEndOfFile()
-                    log.write(Data(("\n" + message + "\n").utf8))
-                    try? log.close()
-                }
+                appendLog(message)
                 throw ArchiveBoxError.message(message)
             }
         }
@@ -82,21 +78,55 @@ final class Runtime: Sendable {
         set { serviceOwnership.withLock { $0 = newValue } }
     }
 
+    func appendLog(_ message: String) {
+        // Legacy FileHandle.write raises an Objective-C exception on a full
+        // disk. Diagnostic output must never replace the operation's result.
+        guard let handle = try? FileHandle(forWritingTo: home.appendingPathComponent("desktop.log")) else { return }
+        defer { try? handle.close() }
+        guard (try? handle.seekToEnd()) != nil else { return }
+        try? handle.write(contentsOf: Data(("\n" + message + "\n").utf8))
+    }
+
     func command(_ args: [String], allowFailure: Bool = false, logOutput: Bool = true,
                  input: Data? = nil, executable: URL? = nil) throws -> String {
         let executable = executable ?? cli
         let result = try ProcessCommand.run(executable, args, input: input)
         let output = result.output
-        let log = home.appendingPathComponent("desktop.log")
-        if logOutput, let handle = try? FileHandle(forWritingTo: log) {
-            handle.seekToEndOfFile()
-            handle.write(Data(("\n> \(executable.lastPathComponent) " + args.joined(separator: " ") + "\n" + output).utf8))
-            try? handle.close()
-        }
+        if logOutput { appendLog("> \(executable.lastPathComponent) " + args.joined(separator: " ") + "\n" + output) }
         if result.status != 0 && !allowFailure {
             throw ArchiveBoxError.message("\(executable.lastPathComponent) \(args.joined(separator: " "))\n\(output)")
         }
         return output
+    }
+
+    // The Linux container cannot ask iCloud to fetch an offloaded file.
+    // Materialize just the files needed at startup on macOS, before stopping
+    // a working collection or letting SQLite open the selected one.
+    private func downloadStartupFiles(in directory: URL, progress: (String) -> Void) throws {
+        let fm = FileManager.default
+        guard fm.isUbiquitousItem(at: directory) else { return }
+        let logs = directory.appending(path: "logs")
+        var files = ["ArchiveBox.conf", "index.sqlite3", "index.sqlite3-wal", "index.sqlite3-journal"].map { directory.appending(path: $0) }
+        // Older bundled images also open their logs during startup. These
+        // are optional, unlike the database and its recovery files.
+        if let entries = try? fm.contentsOfDirectory(at: logs, includingPropertiesForKeys: nil) {
+            files += entries.filter { $0.pathExtension == "log" }
+        }
+        for file in files where fm.fileExists(atPath: file.path) {
+            do {
+                let info = try file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isRegularFileKey])
+                guard info.isRegularFile == true, info.ubiquitousItemDownloadingStatus == .notDownloaded else { continue }
+                progress("Downloading \(file.lastPathComponent) from iCloud…")
+                // A host read waits for iCloud to supply the file. Requesting
+                // a download alone would let the container race the transfer.
+                let handle = try FileHandle(forReadingFrom: file)
+                defer { try? handle.close() }
+                _ = try handle.read(upToCount: 1)
+            } catch {
+                if file.pathExtension == "log" { continue }
+                throw ArchiveBoxError.message("Couldn’t download \(file.lastPathComponent) from iCloud. In Finder, select your archive folder, choose Keep Downloaded, then try again.")
+            }
+        }
     }
 
     func start(progress: @escaping @Sendable (String) -> Void) async throws {
@@ -105,6 +135,7 @@ final class Runtime: Sendable {
         if fm.fileExists(atPath: home.appendingPathComponent("collection-path.txt").path) {
             guard fm.isWritableFile(atPath: collectionDirectory.path) else { throw ArchiveBoxError.message("The selected collection folder is unavailable or not writable: \(collectionDirectory.path)") }
         } else { try fm.createDirectory(at: collectionDirectory, withIntermediateDirectories: true) }
+        try downloadStartupFiles(in: collectionDirectory, progress: progress)
         if !fm.fileExists(atPath: home.appendingPathComponent("desktop.log").path) {
             fm.createFile(atPath: home.appendingPathComponent("desktop.log").path, contents: nil)
         }
@@ -184,6 +215,7 @@ final class Runtime: Sendable {
         guard ownsService, values.isDirectory == true, values.isWritable == true, !directory.path.contains(":") else {
             throw ArchiveBoxError.message("Choose a writable folder whose path does not contain a colon.")
         }
+        try downloadStartupFiles(in: directory) { _ in }
         let rows = try JSONSerialization.jsonObject(with: Data(command(["list", "--all", "--format", "json"], logOutput: false).utf8)) as? [[String: Any]] ?? []
         for ownedName in [name, name + "-init"] {
             if let container = rows.first(where: { $0["id"] as? String == ownedName }) {
@@ -252,6 +284,7 @@ final class Runtime: Sendable {
     }
 
     func restartContainer() async throws -> ServerDetails {
+        try downloadStartupFiles(in: collectionDirectory) { _ in }
         _ = try command(["stop", name])
         // HTTP settings live in the mounted config, so restarting is enough;
         // preserve the writable layer and avoid reinstalling agent dependencies.

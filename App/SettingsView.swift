@@ -622,68 +622,51 @@ struct SettingsView: View {
     @State private var nearby = ServerDiscovery()
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmingReset = false
+    #if os(macOS)
+    @State private var showAdvanced = false
+    #endif
     @FocusState private var focusedField: Field?
     private enum Field { case server, token }
 
     var body: some View {
         Form {
-                if !model.busy || model.displayedBaseURL != nil {
-                    Section {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 12) {
-                                Label {
-                                    Text(model.serverReachable ? "Connected" : "Not connected")
-                                } icon: {
-                                    Image(systemName: "circle.fill")
-                                        .font(.system(size: 8))
-                                        .foregroundStyle(model.serverReachable ? .green : .red)
-                                }
-                                .font(.caption.weight(.semibold))
-                                .accessibilityLabel(model.serverReachable ? "Server connected" : "Server not connected")
-                                Spacer(minLength: 8)
-                                if let url = model.displayedBaseURL {
-                                    Button("Copy URL", systemImage: "doc.on.doc") {
-                                        #if os(macOS)
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                        #else
-                                        UIPasteboard.general.string = url.absoluteString
-                                        #endif
-                                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
-                                    Button("Open server", systemImage: "arrow.up.right.square") { model.openAdmin(url) }
-                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                                }
-                            }
-                            // Give addresses the full row: action buttons must not squeeze
-                            // a hostname into fragments on phones or at larger text sizes.
-                            if let url = model.displayedBaseURL {
-                                Text(url.absoluteString)
-                                    .font(.subheadline.monospaced())
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("configuredBaseURL")
-                            } else {
-                                Text("No server configured").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
                 #if os(macOS)
                 Section {
-                    Picker("Connection", selection: Binding(get: { model.connectionMode }, set: { model.selectConnection($0) })) {
-                        Text("Run Server Locally").tag(SettingsModel.ConnectionMode.local)
-                        Text("Connect to remote server").tag(SettingsModel.ConnectionMode.remote)
+                    Picker("Archive location", selection: Binding(get: { model.connectionMode }, set: { model.selectConnection($0) })) {
+                        Text("This Mac").tag(SettingsModel.ConnectionMode.local)
+                        Text("Another device").tag(SettingsModel.ConnectionMode.remote)
                     }
                     .pickerStyle(.segmented)
                     .disabled(model.localServer.busy)
                 }
-                if model.connectionMode == .local { LocalServerSection(model: model) }
-                #else
+                if !showRemoteFields {
+                    LocalServerSection(model: model)
+                    Section {
+                        Button("Setup Guide", systemImage: "book") { model.showsSetupGuide = true }
+                            .accessibilityIdentifier("setup.reopen")
+                        Button("Advanced", systemImage: showAdvanced ? "chevron.down" : "chevron.right") {
+                            showAdvanced.toggle()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(showAdvanced ? "Expanded" : "Collapsed")
+                        if showAdvanced {
+                            serverDetails
+                            if let error = model.serverError { Text(error).foregroundStyle(.secondary) }
+                            if model.verifiedServer != nil { apiKeyFields }
+                            resetButton
+                        }
+                    }
+                }
+                #endif
+
+                if showServerOptions && (!model.busy || model.displayedBaseURL != nil) {
+                    Section { serverDetails }
+                }
+                #if os(iOS)
                 if #available(iOS 27, *) { LocalServerSection(model: model) }
                 #endif
 
-                // Local setup hides URL entry and discovery, never saved servers.
-                if showRemoteFields || !model.rememberedServers.isEmpty {
+                if showServerOptions && (showRemoteFields || !model.rememberedServers.isEmpty) {
                     Section {
                         nearbyServers
                     }
@@ -720,31 +703,7 @@ struct SettingsView: View {
                 }
                 if showAPIKey {
                     Section {
-                        SecureField("API key", text: Binding(get: { model.tokenText }, set: {
-                            // SecureField can commit the same key again on blur. Invalidating it
-                            // here would discard the live browser session as Home opens.
-                            guard $0 != model.tokenText else { return }
-                            model.tokenChanged(); model.tokenText = $0; model.scheduleValidation()
-                        }), prompt: Text("Paste your API key"))
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled().focused($focusedField, equals: .token)
-                        .accessibilityIdentifier("apiKey")
-                        HStack(alignment: .firstTextBaseline) {
-                            if let message = model.tokenMessage { status(message).font(.subheadline) }
-                            Spacer(minLength: 12)
-                            Button("Get Key") { model.openAdmin(model.apiKeysURL) }
-                                .buttonStyle(.borderless)
-                                .disabled(model.apiKeysURL == nil).accessibilityIdentifier("getAPIKey")
-                        }
-                        if let error = model.tokenError {
-                            Text(error).foregroundStyle(.red)
-                            Button("Retry verification and save") { model.scheduleValidation() }
-                                .disabled(model.busy || model.verifiedServer == nil || model.tokenText.isEmpty)
-                                .accessibilityIdentifier("retryAPIKey")
-                        }
+                        apiKeyFields
                     } header: { Text("API key") } footer: {
                         Text("Choose Get Key and sign in to your server. Your API key is configured automatically after login. You can also paste a key here.")
                     }
@@ -753,23 +712,24 @@ struct SettingsView: View {
                 if let message = model.errorMessage {
                     Section { Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.red).accessibilityIdentifier("settingsError") }
                 }
-                if let message = model.savedMessage {
+                if showServerOptions, let message = model.savedMessage {
                     Section { status(message).accessibilityIdentifier("savedConnection") }
                 }
 
-                Section {
-                    Button("Setup guide & server options", systemImage: "book") { model.showsSetupGuide = true }
-                        .accessibilityIdentifier("setup.reopen")
-                    Button("Find a server", systemImage: "network") { discovery = true }
-                        .accessibilityIdentifier("network.discover")
-                    Button("Tailscale & network guide", systemImage: "network.badge.shield.half.filled") { networkGuide = true }
-                        .accessibilityIdentifier("network.guide")
-                }
-                Section {
-                    Button("Reset app setup…", role: .destructive) { confirmingReset = true }
-                        .accessibilityIdentifier("setup.reset")
-                } footer: {
-                    Text("Remove saved connections from this device and start again. Archived pages and server accounts are kept.")
+                if showServerOptions {
+                    Section {
+                        Button("Setup guide & server options", systemImage: "book") { model.showsSetupGuide = true }
+                            .accessibilityIdentifier("setup.reopen")
+                        Button("Find a server", systemImage: "network") { discovery = true }
+                            .accessibilityIdentifier("network.discover")
+                        Button("Tailscale & network guide", systemImage: "network.badge.shield.half.filled") { networkGuide = true }
+                            .accessibilityIdentifier("network.guide")
+                    }
+                    Section {
+                        resetButton
+                    } footer: {
+                        Text("Remove saved connections from this device and start again. Archived pages and server accounts are kept.")
+                    }
                 }
 
             }
@@ -824,15 +784,102 @@ struct SettingsView: View {
                 else if phase == .background { nearby.stop() }
             }
         #if os(macOS)
+        .onChange(of: showRemoteFields) { showAdvanced = false }
+        .onChange(of: model.tokenError, initial: true) { _, error in
+            if !showRemoteFields && error != nil { showAdvanced = true }
+        }
         .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+
+    // On Mac the local helper handles discovery and sign-in. Keep manual
+    // connection tools in Advanced without changing the iOS setup flow.
+    private var showServerOptions: Bool {
+        #if os(macOS)
+        showRemoteFields
+        #else
+        true
+        #endif
+    }
+
+    private var serverDetails: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Label {
+                    Text(model.serverReachable ? "Connected" : "Not connected")
+                } icon: {
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(model.serverReachable ? .green : .red)
+                }
+                .font(.caption.weight(.semibold))
+                .accessibilityLabel(model.serverReachable ? "Server connected" : "Server not connected")
+                Spacer(minLength: 8)
+                if let url = model.displayedBaseURL {
+                    Button("Copy URL", systemImage: "doc.on.doc") {
+                        #if os(macOS)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        #else
+                        UIPasteboard.general.string = url.absoluteString
+                        #endif
+                    }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                    Button("Open server", systemImage: "arrow.up.right.square") { model.openAdmin(url) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
+            // Give addresses the full row: action buttons must not squeeze
+            // a hostname into fragments on phones or at larger text sizes.
+            if let url = model.displayedBaseURL {
+                Text(url.absoluteString)
+                    .font(.subheadline.monospaced())
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("configuredBaseURL")
+            } else {
+                Text("No server configured").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var apiKeyFields: some View {
+        SecureField("API key", text: Binding(get: { model.tokenText }, set: {
+            // SecureField can commit the same key again on blur. Invalidating it
+            // here would discard the live browser session as Home opens.
+            guard $0 != model.tokenText else { return }
+            model.tokenChanged(); model.tokenText = $0; model.scheduleValidation()
+        }), prompt: Text("Paste your API key"))
+        #if os(iOS)
+        .textInputAutocapitalization(.never)
+        #endif
+        .textFieldStyle(.plain)
+        .autocorrectionDisabled().focused($focusedField, equals: .token)
+        .accessibilityIdentifier("apiKey")
+        HStack(alignment: .firstTextBaseline) {
+            if let message = model.tokenMessage { status(message).font(.subheadline) }
+            Spacer(minLength: 12)
+            Button("Get Key") { model.openAdmin(model.apiKeysURL) }
+                .buttonStyle(.borderless)
+                .disabled(model.apiKeysURL == nil).accessibilityIdentifier("getAPIKey")
+        }
+        if let error = model.tokenError {
+            Text(error).foregroundStyle(.red)
+            Button("Retry verification and save") { model.scheduleValidation() }
+                .disabled(model.busy || model.verifiedServer == nil || model.tokenText.isEmpty)
+                .accessibilityIdentifier("retryAPIKey")
+        }
+    }
+
+    private var resetButton: some View {
+        Button("Reset app setup…", role: .destructive) { confirmingReset = true }
+            .accessibilityIdentifier("setup.reset")
     }
 
     private var showAPIKey: Bool {
         #if os(iOS)
         showRemoteFields || (model.usingLocalServer && model.verifiedServer != nil)
         #else
-        true
+        showRemoteFields
         #endif
     }
 

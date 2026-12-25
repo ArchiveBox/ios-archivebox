@@ -83,7 +83,8 @@ final class SettingsModel: ObservableObject {
     private var expectedRunning = false
     private var startupFinished = false
     var starting: Bool { !startupFinished || connecting }
-    private var startupError: String?
+    private(set) var startupError: String?
+    var retryStartup: (() -> Void)?
     private var lastSizeRefresh = Date.distantPast
     var terminalDelegate: TerminalDelegate!
 
@@ -154,24 +155,46 @@ final class SettingsModel: ObservableObject {
             } catch {
                 profileImportMessage = ""
                 profileImportError = error.localizedDescription
-                let log = runtime.home.appendingPathComponent("desktop.log")
-                if let handle = try? FileHandle(forWritingTo: log) {
-                    handle.seekToEndOfFile()
-                    handle.write(Data(("\nBrowser profile import: " + error.localizedDescription + "\n").utf8))
-                    try? handle.close()
-                }
+                runtime.appendLog("Browser profile import: " + error.localizedDescription)
             }
         }
+    }
+
+    func retry() {
+        // A failed first launch may have stopped before the runtime was
+        // created. Resume the normal startup path, including account setup.
+        guard startupError != nil, !starting, !restarting, !changingCollection, !shuttingDown else { return }
+        pauseMonitoring()
+        startupFinished = false
+        startupError = nil
+        connectionError = nil
+        state = "Starting"
+        detail = ""
+        startupLog = ""
+        retryStartup?()
+        monitor()
+    }
+
+    private func failureMessage(_ error: String) -> String {
+        if error.contains("No space left on device") || error.contains("Disk quota exceeded") {
+            return "There isn’t enough space to open your archive. Free up disk space and try again."
+        }
+        if error.contains("Resource deadlock avoided"), FileManager.default.isUbiquitousItem(at: collectionDirectory) {
+            return "Some archive files are in iCloud. In Finder, select your archive folder and choose Keep Downloaded, then try again."
+        }
+        // Single-line setup errors already include their recovery action.
+        if !error.contains("\n"), error.count < 240 { return error }
+        return "ArchiveBox couldn’t open your archive. Check that the folder is available and try again."
     }
 
     func didStart(error: String? = nil) {
         startupFinished = true
         startupError = error
-        connectionError = error
+        connectionError = error.map(failureMessage)
         expectedRunning = error == nil
         state = error == nil ? "Running" : "Failed to start"
         ready = error == nil
-        detail = error ?? ""
+        detail = connectionError ?? ""
         if ready, polling != nil { refreshDetails() }
     }
 
@@ -211,7 +234,7 @@ final class SettingsModel: ObservableObject {
             detail = sample.error ?? "The container was running but is now \(sample.state). The runtime does not report an exit reason."
         } else {
             state = startupError == nil ? "Stopped" : "Failed to start"
-            detail = startupError ?? sample.error ?? ""
+            detail = startupError.map(failureMessage) ?? sample.error ?? ""
         }
         cpu = "—"
         if ready, let before = previous, before.state == "running",

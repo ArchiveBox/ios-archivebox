@@ -58,7 +58,11 @@ struct MainView: View {
             case .activity: ("Activity", "arrow.down.circle", "admin/activity/")
             case .crawls: ("Crawl Jobs", "point.3.connected.trianglepath.dotted", "admin/crawls/crawl/")
             case .schedules: ("Scheduled Crawls", "calendar.badge.clock", "admin/crawls/crawlschedule/")
+            #if os(macOS)
+            case .snapshots: ("Library", "books.vertical", "admin/core/snapshot/grid/")
+            #else
             case .snapshots: ("Snapshots", "building.columns", "admin/core/snapshot/grid/")
+            #endif
             case .results: ("Archive Results", "doc.richtext", "admin/core/archiveresult/")
             case .tags: ("Tags", "tag", "admin/core/tag/")
             case .domains: ("Domains", "globe", "admin/domains/")
@@ -425,7 +429,7 @@ struct MainView: View {
             // paints over that title even though it leaves toolbar items visible.
             .overlay {
                 GeometryReader { geometry in
-                    LinearGradient(colors: [detailHeaderColor, Color(red: 0.52, green: 0.09, blue: 0.16)],
+                    LinearGradient(colors: [detailHeaderColor, Self.maroon],
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(height: geometry.safeAreaInsets.top)
                         .offset(y: -geometry.safeAreaInsets.top)
@@ -544,9 +548,12 @@ struct MainView: View {
                 Button(action: openAdd) {
                     Label(Screen.add.info.title, systemImage: Screen.add.info.icon)
                         .fontWeight(.semibold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Self.maroon)
                         .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(Self.sidebarAccent, in: Self.controlShape)
+                        .background {
+                            Self.controlShape.fill(Self.manila.gradient)
+                                .strokeBorder(.brown.opacity(0.35), lineWidth: 1)
+                        }
                         .contentShape(Self.controlShape)
                 }
                 .buttonStyle(.plain)
@@ -559,6 +566,7 @@ struct MainView: View {
                     .scrollContentBackground(.hidden)
                 sidebarSummary()
             }
+            .background(Color("SidebarStatusBackground").opacity(0.94))
             #endif
         }
         #if os(iOS)
@@ -595,7 +603,7 @@ struct MainView: View {
                 Label("ArchiveBox", systemImage: "archivebox.fill")
                     .font(.callout.weight(.semibold))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(Self.cream)
                     .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
                     .accessibilityIdentifier("sidebar.title")
                     .lineLimit(1)
@@ -626,13 +634,18 @@ struct MainView: View {
                 #if os(iOS)
                 sidebarSearch.listRowInsets(sidebarRailInsets)
                 rows([.add, .agent])
+                Section("Collection") { rows([.snapshots, .crawls, .schedules, .results, .tags, .domains, .importers]) }
                 #else
                 rows([.agent])
+                Section("Collection") { rows([.snapshots, .importers, .domains, .personas, .schedules, .crawls, .tags]) }
                 #endif
-                Section("Collection") { rows([.snapshots, .crawls, .schedules, .results, .tags, .domains, .importers]) }
             }
             Section {
+                #if os(macOS)
+                rows([.users, .keys, .webhooks, .processes, .machines, .interfaces, .binaries, .plugins, .workers, .results, .logs])
+                #else
                 rows([.users, .personas, .keys, .webhooks, .processes, .machines, .interfaces, .binaries, .plugins, .workers, .logs])
+                #endif
             } header: {
                 Button { activate(.admin) } label: {
                     HStack { Text("Admin"); Image(systemName: "arrow.up.right").imageScale(.small) }
@@ -640,7 +653,11 @@ struct MainView: View {
                 .buttonStyle(.plain).disabled(settings.verifiedServer == nil)
                 .accessibilityLabel("Admin home").accessibilityIdentifier("sidebar.admin")
             }
+            #if os(macOS)
+            Section("Help") { rows([.docs, .extensionSource, .github, .bugs, .forum]) }
+            #else
             Section("Help") { rows([.github, .docs, .bugs, .forum, .extensionSource]) }
+            #endif
             Section { rows([.settings]) }
         }
         .listStyle(.sidebar)
@@ -709,12 +726,42 @@ struct MainView: View {
     }
 
     private var detailHeaderColor: Color {
+        #if os(macOS)
+        Color(red: 0.56, green: 0.12, blue: 0.17)
+        #else
         Color(red: 165.0 / 255, green: 28.0 / 255, blue: 80.0 / 255)
+        #endif
     }
 
     #if os(macOS)
-    private static let sidebarAccent = Color(red: 0.02, green: 0.39, blue: 0.40)
+    private static let maroon = Color(red: 0.40, green: 0.08, blue: 0.13)
+    private static let manila = Color(red: 0.96, green: 0.81, blue: 0.53)
+    private static let cream = Color(red: 1, green: 0.97, blue: 0.88)
     private static let controlShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+    @ViewBuilder private func sidebarRowBackground(_ screen: Screen) -> some View {
+        if selection == screen {
+            // Cut the notch from the ribbon itself so the material shows through.
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let height = geometry.size.height
+                Path { path in
+                    path.move(to: .zero)
+                    path.addLine(to: CGPoint(x: width, y: 0))
+                    path.addLine(to: CGPoint(x: width - 9, y: height / 2))
+                    path.addLine(to: CGPoint(x: width, y: height))
+                    path.addLine(to: CGPoint(x: 0, y: height))
+                    path.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [Self.maroon, detailHeaderColor], startPoint: .leading, endPoint: .trailing))
+            }
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6))
+        } else if screen == .snapshots {
+            // Keep Library distinct even when another section is selected.
+            Self.controlShape.fill(Self.manila.opacity(0.22))
+                .strokeBorder(.brown.opacity(0.35), lineWidth: 1)
+        }
+    }
 
     // Tile fine crosswise threads at a fixed scale so resizing the sidebar
     // never stretches the fabric or changes its grain.
@@ -775,7 +822,7 @@ struct MainView: View {
         .frame(width: searchWidth)
         .frame(minHeight: 34)
         .glassEffect(.regular, in: Self.controlShape)
-        .background(.background, in: Self.controlShape)
+        .background(Color("SidebarStatusBackground"), in: Self.controlShape)
         .overlay {
             if searchFocused {
                 Self.controlShape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
@@ -947,11 +994,12 @@ struct MainView: View {
                         #if os(macOS)
                         // The Mac sidebar label style overrides weight inherited from Label.
                         .bold(screen == .snapshots)
+                        .foregroundStyle(selection == screen ? Self.cream : Color.primary)
                         #endif
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
-                        .foregroundStyle(colorScheme == .light ? Self.sidebarAccent : Color.teal)
+                        .foregroundStyle(selection == screen || colorScheme == .dark ? Self.manila : Self.maroon)
                         #endif
                 }
                 #if os(macOS)
@@ -966,10 +1014,7 @@ struct MainView: View {
                 .listRowInsets(sidebarRailInsets)
                 #if os(macOS)
                 .listRowBackground(
-                    // Keep Snapshots distinct even when another section is selected.
-                    Self.controlShape
-                        .fill(selection == screen ? Color.teal.opacity(0.2) : .clear)
-                        .strokeBorder(screen == .snapshots ? Color.secondary.opacity(0.35) : .clear, lineWidth: 1)
+                    sidebarRowBackground(screen)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 2)
                 )

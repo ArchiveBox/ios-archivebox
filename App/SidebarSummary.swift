@@ -21,6 +21,17 @@ struct SidebarSummary: View {
     @State private var loginKey = ""
     @State private var lastRequest = Date.distantPast
 
+    #if os(macOS)
+    // Anchor each rule to its row so the lines follow the optional crawl
+    // and stay between the labels when the text size changes.
+    private var rule: some View {
+        Color.blue.opacity(0.22)
+            .frame(height: 0.5)
+            .padding(.horizontal, -12)
+            .offset(y: 3)
+    }
+    #endif
+
     private var credentials: String {
         "\(settings.verifiedServer?.absoluteString ?? "")\n\(settings.verifiedToken ?? "")"
     }
@@ -42,11 +53,18 @@ struct SidebarSummary: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .foregroundStyle(hoveringActivity ? Color.accentColor : Color.primary)
+                #if os(macOS)
+                .background(alignment: .bottom) { rule }
+                #endif
                 if let crawl = progress?.active_crawls.sorted(by: {
                     if ($0.status == "started") != ($1.status == "started") { return $0.status == "started" }
                     return ($0.started ?? "") > ($1.started ?? "")
                 }).first {
                     Text(crawl.label).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).padding(.leading, 22)
+                        #if os(macOS)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(alignment: .bottom) { rule }
+                        #endif
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "internaldrive").frame(width: 16, alignment: .leading)
@@ -57,6 +75,10 @@ struct SidebarSummary: View {
                 // Keep the line's measured height while the first sample loads.
                 .opacity(progress?.collection == nil ? 0 : 1)
                 .accessibilityHidden(progress?.collection == nil)
+                #if os(macOS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(alignment: .bottom) { rule }
+                #endif
                 #if os(iOS)
                 phoneConnection
                 #else
@@ -84,9 +106,29 @@ struct SidebarSummary: View {
             }
         }
         #else
-        // The Mac sidebar supplies its own material behind the fixed footer.
-        .overlay(alignment: .top) { Divider() }
+        // Draw the fold into the paper so it stays clear of the latency label
+        // and the entire note remains one accessible Activity button.
+        .background {
+            Canvas { context, size in
+                let edge = CGPoint(x: size.width, y: size.height - 10)
+                let bottom = CGPoint(x: size.width - 10, y: size.height)
+                var paper = Path()
+                paper.addLines([.zero, CGPoint(x: size.width, y: 0), edge, bottom, CGPoint(x: 0, y: size.height)])
+                context.fill(paper, with: .linearGradient(
+                    Gradient(colors: [Color(red: 1, green: 0.95, blue: 0.74), Color(red: 1, green: 0.98, blue: 0.87)]),
+                    startPoint: .zero, endPoint: bottom))
+                context.fill(Path(CGRect(x: 28, y: 0, width: 1, height: size.height)),
+                             with: .color(.red.opacity(0.25)))
+                var fold = Path()
+                fold.addLines([edge, CGPoint(x: bottom.x, y: edge.y), bottom])
+                context.fill(fold, with: .color(Color(red: 0.9, green: 0.8, blue: 0.54)))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .shadow(color: .brown.opacity(0.2), radius: 2, y: 1)
+        }
+        .environment(\.colorScheme, .light)
         .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         #endif
         .onHover { hoveringActivity = $0 }
         .help(failure ?? "Open live progress. Updates every five seconds while this sidebar is active. Collection size is based on stored archive files.")

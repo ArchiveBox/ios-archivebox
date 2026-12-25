@@ -1,0 +1,39 @@
+App/AddURLsView.swift
+  s_e2d50333f2035e::t_c444206a7416ed 23
+App/AppEnvironment.swift
+  s_e2d50333f2035e::t_2e01f837ce0570 8
+App/ArchiveBoxApp.swift
+  s_e2d50333f2035e::t_34062bf2e81e0a 20,151
+App/Assets.xcassets/SidebarStatusBackground.colorset/Contents.json
+  s_e2d50333f2035e::t_4bff58a548d9bd 8-10
+App/EmbeddedBrowser.swift
+  s_e2d50333f2035e::t_d2ccbcab234b78 280-287,351-366,460
+App/MainView.swift
+  s_e2d50333f2035e::t_7f0aeab4f9500f 90,411,431-442,445-459,482-499,545,547,659,675,890,1020,1115,1170-1173
+App/SettingsView.swift
+  s_e2d50333f2035e::t_7cc4312bac29f7 779
+App/SetupGuide.swift
+  s_e2d50333f2035e::t_d1acb6ef5aea22 157,169,185,190,250
+Sources/ArchiveBoxCore/BrowserScrollView.swift
+  s_e2d50333f2035e::t_1e5e63887aa46a 10-16
+Sources/ArchiveBoxCore/TailscaleGuide.swift
+  s_e2d50333f2035e::t_6f3b369862f0eb 98
+UITests/ArchiveBoxUITests.swift
+  s_e2d50333f2035e::t_ad0048b6bd1f1d 48-72,317,560,589,603,700,758,766,777,781,788,798,831,1067-1068,1122,1148,1205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04ead26c885a3f562b2883c571fd62446de6aa47",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

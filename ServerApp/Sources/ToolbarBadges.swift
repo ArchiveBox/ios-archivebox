@@ -56,10 +56,24 @@ struct ServerToolbarURL: View {
 
 struct ServerToolbarMetrics: View {
     @ObservedObject var model: SettingsModel
+    let openActivity: () -> Void
     var body: some View {
         // Fixed value widths prevent toolbar movement as digit counts change.
         // Explicit image/text pairs keep values visible in an icon-only toolbar.
         HStack(spacing: 10) {
+            if model.hasAdmin {
+                Button(action: openActivity) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.circle")
+                        Text(model.serverDetails?.activeSnapshots.map { String($0) } ?? "—")
+                    }
+                }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("server.openActivity")
+                .accessibilityLabel("Active snapshots")
+                .accessibilityValue(model.serverDetails?.activeSnapshots.map { String($0) } ?? "Unavailable")
+                .help("Open live progress")
+            }
             HStack(spacing: 4) {
                 Image(systemName: "cpu")
                 Text(model.ready ? model.cpu : "—")
@@ -83,9 +97,8 @@ struct ServerToolbarMetrics: View {
 
 extension AppDelegate {
     func updateTabBadges(_ details: ServerDetails) {
-        for (index, screen) in screens.enumerated() {
-            let count: Int? = screen == .activity ? details.activeSnapshots :
-                screen == .users ? details.users.filter(\.is_superuser).count : nil
+        for (index, screen) in tabScreens.enumerated() {
+            let count: Int? = screen == .users ? details.users.filter(\.is_superuser).count : nil
             guard let count else { tabs.setImage(nil, forSegment: index); tabs.setToolTip(nil, forSegment: index); continue }
             let text = NSAttributedString(string: String(count), attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
@@ -100,7 +113,7 @@ extension AppDelegate {
                 text.draw(at: NSPoint(x: (size.width - text.size().width) / 2, y: (size.height - text.size().height) / 2))
                 return true
             }
-            badge.accessibilityDescription = "\(count) \(screen == .activity ? "active snapshots" : "superusers")"
+            badge.accessibilityDescription = "\(count) superusers"
             tabs.setImage(badge, forSegment: index)
             tabs.setToolTip(badge.accessibilityDescription, forSegment: index)
         }

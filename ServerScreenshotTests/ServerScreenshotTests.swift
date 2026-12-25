@@ -61,7 +61,10 @@ final class ServerScreenshotTests: XCTestCase {
         select("Admin", app)
         assertPage("Snapshots", app)
         capture("admin", app)
-        select("Activity", app)
+        XCTAssertFalse(app.segmentedControls.buttons["Activity"].exists)
+        let progress = app.buttons["server.openActivity"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), app.debugDescription)
+        progress.click()
         assertPage("Downloads", app)
         capture("activity", app)
         select("Settings", app)

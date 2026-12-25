@@ -113,7 +113,7 @@ for servers elsewhere on the tailnet. mDNS itself does not cross the tailnet.
 
 Shortcuts open the machine configuration, Personas, API Keys & Webhooks and logs.
 CPU/RAM readings refresh every 10 seconds while the window is open; CPU needs two
-samples. Activity and Users display active snapshot and superuser counts.
+samples. Select the active snapshot count to open Activity. Clients shows the superuser count.
 
 Activity shares Archive's cookie store and displays only the server's live-progress
 component. The pinned image has `/progress.json` and an embedded admin component,

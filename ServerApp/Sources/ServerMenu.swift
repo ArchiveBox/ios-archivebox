@@ -7,7 +7,9 @@ extension AppDelegate {
         // behavior; SF Symbols adapt to the user's appearance and contrast settings.
         let menu = NSMenu()
         menu.autoenablesItems = false; menu.delegate = self
-        menuStatus.isEnabled = false; menuMetrics.isEnabled = false
+        menuStatus.isEnabled = false
+        menuMetrics.target = self
+        menuMetrics.action = #selector(showActivity)
         menu.addItem(menuStatus); menu.addItem(menuMetrics); menu.addItem(.separator())
         for (title, symbol, action) in [
             ("Add URL…", "plus", #selector(addURLInBrowser)),
@@ -55,6 +57,7 @@ extension AppDelegate {
         }
         metrics.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: NSRange(location: 0, length: metrics.length))
         menuMetrics.attributedTitle = metrics
+        menuMetrics.isEnabled = running && settings.hasAdmin
         menuMetrics.setAccessibilityLabel("Active downloads: \(running ? crawlActivity.map { String($0.downloads) } ?? "Unavailable" : "Unavailable"); CPU: \(running ? settings.cpu : "Unavailable"); memory: \(running ? settings.ram : "Unavailable")")
         menuMetrics.toolTip = menuError ?? "Active downloads · CPU (100% = one core) · container RAM. Refreshed on opening, at most once per 30 seconds."
         let resume = (crawlActivity?.paused ?? 0) > 0

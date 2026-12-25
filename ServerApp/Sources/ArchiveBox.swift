@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     var allowSetupShell = false
     var selectedScreen = Screen.settings
     var screens: [Screen] = [.settings]
+    // Activity still requires an authenticated screen, but opens from
+    // the live metrics. Keep its permissions separate from segment indexes.
+    var tabScreens: [Screen] { screens.filter { $0 != .activity } }
     var menuStatus = NSMenuItem()
     var menuMetrics = NSMenuItem()
     var pauseItem = NSMenuItem()
@@ -96,8 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
             await web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             displayedAdmin = nil
             screens = [.shell, .settings]
-            tabs.segmentCount = screens.count
-            for (index, screen) in screens.enumerated() { tabs.setLabel(screen.rawValue, forSegment: index); tabs.setWidth(0, forSegment: index) }
+            tabs.segmentCount = tabScreens.count
+            for (index, screen) in tabScreens.enumerated() { tabs.setLabel(screen.rawValue, forSegment: index); tabs.setWidth(0, forSegment: index) }
             tabs.sizeToFit()
             showShell()
         }
@@ -121,17 +124,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
                 throw ArchiveBoxError.message("Could not sign in to the server: \(error.localizedDescription)")
             }
             screens = details.hasAdmin ? Screen.allCases : allowSetupShell ? [.shell, .settings] : [.settings]
-            tabs.segmentCount = screens.count
-            for (index, screen) in screens.enumerated() {
+            tabs.segmentCount = tabScreens.count
+            for (index, screen) in tabScreens.enumerated() {
                 tabs.setLabel(screen.rawValue, forSegment: index)
                 tabs.setWidth(0, forSegment: index)
             }
             updateTabBadges(details)
             if !screens.contains(selectedScreen) { selectedScreen = .settings }
-            tabs.selectedSegment = screens.firstIndex(of: selectedScreen) ?? 0
+            tabs.selectedSegment = tabScreens.firstIndex(of: selectedScreen) ?? -1
             if !details.hasAdmin { selectTab(selectedScreen) }
             if details.hasAdmin, web.url == nil { web.load(URLRequest(url: details.admin)) }
-            NSApp.mainMenu?.item(withTitle: "View")?.submenu?.items.filter { ["Admin", "Activity", "Shell", "Clients"].contains($0.title) }.forEach { $0.isHidden = !details.hasAdmin }
+            NSApp.mainMenu?.item(withTitle: "View")?.submenu?.items.filter { ["Admin", "Shell", "Clients"].contains($0.title) }.forEach { $0.isHidden = !details.hasAdmin }
         }
         window.contentView = settingsView
         selectTab(.settings)
@@ -178,8 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
             item.view = NSHostingView(rootView: ServerToolbarURL(model: settings))
             item.label = "Copy server URL"
         case "metrics":
-            item.view = NSHostingView(rootView: ServerToolbarMetrics(model: settings))
-            item.label = "CPU and RAM"
+            item.view = NSHostingView(rootView: ServerToolbarMetrics(model: settings) { [weak self] in self?.showActivity() })
+            item.label = "Active snapshots, CPU and RAM"
         default: break
         }
         if item.view != nil {
@@ -201,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
     func selectTab(_ screen: Screen) {
         selectedScreen = screens.contains(screen) ? screen : .settings
         settings.settingsVisible = selectedScreen == .settings
-        tabs.selectedSegment = screens.firstIndex(of: selectedScreen) ?? 0
+        tabs.selectedSegment = tabScreens.firstIndex(of: selectedScreen) ?? -1
         let size = window.contentView!.frame.size
         let view: NSView
         switch selectedScreen {
@@ -225,7 +228,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSW
             activity.load(URLRequest(url: url.appending(path: "activity/")))
         }
     }
-    @objc func changeTab() { selectTab(screens[tabs.selectedSegment]) }
+    @objc func changeTab() {
+        guard tabScreens.indices.contains(tabs.selectedSegment) else { return }
+        selectTab(tabScreens[tabs.selectedSegment])
+    }
     @objc func showArchive() { selectTab(.archive); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     @objc func showActivity() {
         selectTab(.activity)

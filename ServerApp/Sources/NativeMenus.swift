@@ -40,13 +40,15 @@ extension AppDelegate: NSMenuItemValidation {
 
         let view = NSMenu(title: "View")
         for (index, screen) in Screen.allCases.enumerated() {
-            let action: Selector = switch screen {
+            let action: Selector? = switch screen {
             case .archive: #selector(showArchive)
-            case .activity: #selector(showActivity)
+            case .activity: nil
             case .shell: #selector(showShell)
             case .users: #selector(showUsers)
             case .settings: #selector(showSettings)
             }
+            // Preserve the other screens' keyboard shortcuts.
+            guard let action else { continue }
             view.addItem(withTitle: screen.rawValue, action: action, keyEquivalent: String(index + 1)).target = self
         }
         for (title, action, key) in [("Back", #selector(goBack), "["), ("Reload", #selector(reload), "r"),
@@ -84,7 +86,7 @@ extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(addURLInBrowser), #selector(addURLs), #selector(searchArchive): return settings?.ready == true && settings?.hasAdmin == true
-        case #selector(showArchive), #selector(showActivity), #selector(showUsers): return settings?.hasAdmin == true
+        case #selector(showArchive), #selector(showUsers): return settings?.hasAdmin == true
         case #selector(showShell): return screens.contains(.shell)
         case #selector(goBack): return selectedScreen == .archive && web?.canGoBack == true
         case #selector(findInPage): return browser.window?.isKeyWindow == true

@@ -329,6 +329,11 @@ struct MainView: View {
             sidebarColumn
         } detail: {
             let screen = selection ?? .settings
+            #if os(macOS)
+            // Activity starts with interactive metrics, without the admin
+            // breadcrumb bar. Keep them clear of the window's drag region.
+            let needsTitle = screen == .settings || screen == .activity
+            #endif
             Group {
                 // A compact split view can instantiate the hidden Snapshots
                 // grid while connecting. Its queries and previews would run
@@ -415,7 +420,7 @@ struct MainView: View {
                     #if os(macOS)
                     // With the window controls in the sidebar, the server's own
                     // header can occupy the entire top edge of the detail column.
-                    .ignoresSafeArea(.container, edges: columnVisibility == .detailOnly ? .bottom : .vertical)
+                    .ignoresSafeArea(.container, edges: needsTitle || columnVisibility == .detailOnly ? .bottom : .vertical)
                     #else
                     .ignoresSafeArea(.container, edges: .bottom)
                     #endif
@@ -431,7 +436,7 @@ struct MainView: View {
             // The grouped Settings form paints its own background under the
             // transparent toolbar. Draw above that surface, below the controls.
             .overlay {
-                if screen == .settings || columnVisibility == .detailOnly {
+                if needsTitle || columnVisibility == .detailOnly {
                     GeometryReader { geometry in
                         detailHeaderColor
                             .frame(height: geometry.safeAreaInsets.top)
@@ -442,7 +447,7 @@ struct MainView: View {
             }
             .toolbar(removing: .title)
             .toolbar {
-                if screen == .settings {
+                if needsTitle {
                     ToolbarItem(placement: .navigation) {
                         Text(screen.info.title)
                             .font(.body.weight(.semibold))

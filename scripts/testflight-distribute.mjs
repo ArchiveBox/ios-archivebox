@@ -19,7 +19,15 @@ async function api(path, method = 'GET', body) {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+  if (!response.ok) {
+    const text = await response.text();
+    const error = new Error(`${method} ${path}: ${response.status} ${text}`);
+    if (review && path === 'betaAppReviewSubmissions' && method === 'POST' && response.status === 422) {
+      const errors = JSON.parse(text).errors;
+      if (Array.isArray(errors) && errors.length === 1) error.code = errors[0].code;
+    }
+    throw error;
+  }
   return response.status === 204 ? undefined : response.json();
 }
 
@@ -78,7 +86,19 @@ if (review) {
         !groups.includes(group.id) || !groups.includes(publicGroup.id)) {
       throw new Error(`Unverified ${platform} build for beta review`);
     }
-    console.log(`${platform} ${version.attributes.version} (${build.attributes.version}): ${await externalReview(build, detail)}`);
+    const label = `${platform} ${version.attributes.version} (${build.attributes.version})`;
+    try {
+      console.log(`${label}: ${await externalReview(build, detail)}`);
+    } catch (error) {
+      // Both platforms share Apple's quota. One may consume the last slot.
+      // Keep the group assignment so the next scheduled run can submit its
+      // newest build without uploading it again. Manual submissions still fail.
+      if (error.code !== 'ENTITY_UNPROCESSABLE.SUBMISSION_LIMIT_REACHED') throw error;
+      await verifyAssignment(build, publicGroup.id);
+      const message = `${label} remains queued for scheduled TestFlight review. Apple reached its submission limit.`;
+      console.warn(`::warning::${message}`);
+      if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${message}\n\n`);
+    }
   }
   process.exit(0);
 }

@@ -60,6 +60,15 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         let server = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_SERVER"])
         let token = try XCTUnwrap(ProcessInfo.processInfo.environment["ARCHIVEBOX_TEST_TOKEN"])
+        #if os(iOS)
+        // A host-side HTTP check can't tell us when a fresh Simulator can
+        // render ArchiveBox. Exercise WebKit before timing the app's first
+        // login. Safari stays signed out and the app uses its own cookie store.
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let login = try XCTUnwrap(URL(string: server)).appending(path: "admin/login/")
+        safari.open(login)
+        assertPage("Log in to add, edit, and remove links", app: safari)
+        #endif
         let app = application
         app.launch()
         XCTAssertTrue(app.buttons["setup.choose"].waitForExistence(timeout: 20), "Use a fresh capture runner")

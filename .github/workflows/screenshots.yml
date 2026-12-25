@@ -219,9 +219,11 @@ jobs:
           if [[ '${{ matrix.platform }}' == macos ]]; then
             bash ScreenshotTests/run-mac-gallery.sh
           else
-            # Keep the device shut down while compiling the XCTest bundle.
-            export DEVELOPER_DIR=/Applications/Xcode_26.4.1.app/Contents/Developer
-            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 17 Pro' 'iPhone 17 Pro' 'iOS 26.4')
+            # The runner lists iOS 26.4 under a patch-specific runtime ID.
+            # Use CoreSimulator's installed identifier, not the SDK display name.
+            xcrun simctl list runtimes
+            runtime=$(xcrun simctl list runtimes available -j | jq -er '.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-4")) | .identifier')
+            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 17 Pro' 'iPhone 17 Pro' "$runtime")
             export ARCHIVEBOX_SIMULATOR_UDID
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi

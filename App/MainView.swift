@@ -545,16 +545,16 @@ struct MainView: View {
                     Label(Screen.add.info.title, systemImage: Screen.add.info.icon)
                         .fontWeight(.semibold)
                         .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                        .background(Self.sidebarAccent, in: Capsule())
-                        .contentShape(Capsule())
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(Self.sidebarAccent, in: Self.controlShape)
+                        .contentShape(Self.controlShape)
                 }
                 .buttonStyle(.plain)
                 .help("Add URLs (⌘N)")
                 .accessibilityAddTraits(selection == .add ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.add")
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 sidebarList
                     .scrollContentBackground(.hidden)
                 sidebarSummary()
@@ -714,6 +714,7 @@ struct MainView: View {
 
     #if os(macOS)
     private static let sidebarAccent = Color(red: 0.02, green: 0.39, blue: 0.40)
+    private static let controlShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
 
     // Tile fine crosswise threads at a fixed scale so resizing the sidebar
     // never stretches the fabric or changes its grain.
@@ -773,11 +774,11 @@ struct MainView: View {
         .padding(.horizontal, 14)
         .frame(width: searchWidth)
         .frame(minHeight: 34)
-        .glassEffect(.regular, in: .capsule)
-        .background(.background, in: Capsule())
+        .glassEffect(.regular, in: Self.controlShape)
+        .background(.background, in: Self.controlShape)
         .overlay {
             if searchFocused {
-                Capsule().stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                Self.controlShape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
                     .allowsHitTesting(false)
             }
         }
@@ -943,15 +944,21 @@ struct MainView: View {
             } label: {
                 Label {
                     Text(cancelling ? "Opening Add URLs…" : title)
+                        #if os(macOS)
+                        // The Mac sidebar label style overrides weight inherited from Label.
+                        .bold(screen == .snapshots)
+                        #endif
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
                         .foregroundStyle(colorScheme == .light ? Self.sidebarAccent : Color.teal)
                         #endif
                 }
-                .fontWeight(screen == .snapshots ? .semibold : .regular)
                 #if os(macOS)
-                .frame(minHeight: 28)
+                .font(screen == .snapshots ? .body : nil)
+                .frame(minHeight: screen == .snapshots ? 32 : 28)
+                #else
+                .fontWeight(screen == .snapshots ? .semibold : .regular)
                 #endif
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
@@ -959,9 +966,12 @@ struct MainView: View {
                 .listRowInsets(sidebarRailInsets)
                 #if os(macOS)
                 .listRowBackground(
-                    Capsule()
+                    // Keep Snapshots distinct even when another section is selected.
+                    Self.controlShape
                         .fill(selection == screen ? Color.teal.opacity(0.2) : .clear)
-                        .padding(.horizontal, 8)
+                        .strokeBorder(screen == .snapshots ? Color.secondary.opacity(0.35) : .clear, lineWidth: 1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
                 )
                 #else
                 .listRowBackground(selection == screen ? Color.accentColor.opacity(0.18) : Color.clear)
@@ -1088,7 +1098,7 @@ private struct ArchiveSearch: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         field.placeholderString = "Search Archive"
-        // Draw focus around the entire search capsule, including its buttons.
+        // Draw focus around the entire search field, including its buttons.
         field.focusRingType = .none
         field.isBordered = false
         field.drawsBackground = false

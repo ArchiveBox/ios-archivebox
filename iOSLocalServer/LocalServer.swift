@@ -3,6 +3,7 @@ import CryptoKit
 import Network
 import SwiftUI
 import WebKit
+import zlib
 
 private final class ImageDownload: NSObject, URLSessionTaskDelegate {
     let created: @Sendable (URLSessionTask) -> Void
@@ -20,6 +21,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         let version: String
         let imageSize: Int
         let digest: String
+        let layerDigest: String
     }
     static let bundledImage: Image? = {
         guard let url = Bundle.main.url(forResource: "core-image", withExtension: "json", subdirectory: "Unkernel"),
@@ -45,6 +47,65 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     private var startup: CheckedContinuation<String, Error>?
     var onExit: ((String) -> Void)?
 
+    // Live removes the old disk as soon as :dev advances. TestFlight builds
+    // still need the exact guest used to create their bundled memory snapshot.
+    @concurrent
+    private static func downloadLayer(_ pin: Image, to output: FileHandle, delegate: ImageDownload) async throws -> SHA256 {
+        let repository = "archivebox/archivebox-unkernel"
+        let auth = URL(string: "https://ghcr.io/token?service=ghcr.io&scope=repository:\(repository):pull")!
+        let (body, response) = try await URLSession.shared.data(from: auth)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let token = try JSONDecoder().decode([String: String].self, from: body)["token"]
+        else { throw URLError(.userAuthenticationRequired) }
+        var request = URLRequest(url: URL(string: "https://ghcr.io/v2/\(repository)/blobs/\(pin.layerDigest)")!)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (layer, result) = try await URLSession.shared.download(for: request, delegate: delegate)
+        defer { try? FileManager.default.removeItem(at: layer) }
+        guard (result as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+
+        // Authenticate the compressed layer before decoding any tar records.
+        // Stream both files so a gigabyte-sized disk never has to fit in RAM.
+        let input = try FileHandle(forReadingFrom: layer)
+        defer { try? input.close() }
+        var hash = SHA256()
+        while let chunk = try input.read(upToCount: 1024 * 1024) {
+            try Task.checkCancellation()
+            hash.update(data: chunk)
+        }
+        guard "sha256:" + hash.finalize().map({ String(format: "%02x", $0) }).joined() == pin.layerDigest,
+              let stream = gzopen(layer.path, "rb") else { throw URLError(.cannotDecodeContentData) }
+        defer { gzclose(stream) }
+
+        // Only read the one regular file produced by the Live image builder.
+        // Never use an archive path as a destination on the device.
+        var header = [UInt8](repeating: 0, count: 512)
+        while gzread(stream, &header, 512) == 512 {
+            try Task.checkCancellation()
+            let name = String(decoding: header[..<100].prefix { $0 != 0 }, as: UTF8.self)
+            let octal = String(decoding: header[124..<136].prefix { $0 != 0 }, as: UTF8.self)
+            guard let size = Int(octal, radix: 8), size >= 0, size <= pin.imageSize else { break }
+            if name != "guest/archivebox.erofs" {
+                guard gzseek(stream, (size + 511) / 512 * 512, SEEK_CUR) >= 0 else { break }
+                continue
+            }
+            guard header[156] == 48, size == pin.imageSize else { break }
+            var imageHash = SHA256()
+            var remaining = size
+            var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+            while remaining > 0 {
+                try Task.checkCancellation()
+                let count = gzread(stream, &buffer, UInt32(min(remaining, buffer.count)))
+                guard count > 0 else { throw URLError(.cannotDecodeContentData) }
+                let chunk = Data(buffer.prefix(Int(count)))
+                imageHash.update(data: chunk)
+                try output.write(contentsOf: chunk)
+                remaining -= Int(count)
+            }
+            return imageHash
+        }
+        throw URLError(.cannotDecodeContentData)
+    }
+
     // The system image can be replaced independently of the user's sparse ext4 disk.
     // Verify before publishing it. A failed download must never become a boot image.
     @concurrent
@@ -61,38 +122,43 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: staging) }
             let file = staging.appending(path: version)
-            let parts = 4
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                for index in 0..<parts {
-                    group.addTask {
-                        let start = index * pin.imageSize / parts
-                        let end = (index + 1) * pin.imageSize / parts - 1
-                        var request = URLRequest(url: source)
-                        request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-                        let (part, response) = try await URLSession.shared.download(for: request, delegate: delegate)
-                        defer { try? FileManager.default.removeItem(at: part) }
-                        guard let http = response as? HTTPURLResponse, http.statusCode == 206,
-                              http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(pin.imageSize)"
-                        else { throw URLError(.badServerResponse) }
-                        try FileManager.default.moveItem(at: part, to: staging.appending(path: String(index)))
-                    }
-                }
-                try await group.waitForAll()
-            }
             var hash = SHA256()
             try Data().write(to: file)
             let output = try FileHandle(forWritingTo: file)
             defer { try? output.close() }
-            for index in 0..<parts {
-                let part = staging.appending(path: String(index))
-                let handle = try FileHandle(forReadingFrom: part)
-                defer { try? handle.close() }
-                while let chunk = try handle.read(upToCount: 1024 * 1024) {
-                    try Task.checkCancellation()
-                    hash.update(data: chunk)
-                    try output.write(contentsOf: chunk)
+            let parts = 4
+            do {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for index in 0..<parts {
+                        group.addTask {
+                            let start = index * pin.imageSize / parts
+                            let end = (index + 1) * pin.imageSize / parts - 1
+                            var request = URLRequest(url: source)
+                            request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+                            let (part, response) = try await URLSession.shared.download(for: request, delegate: delegate)
+                            defer { try? FileManager.default.removeItem(at: part) }
+                            if (response as? HTTPURLResponse)?.statusCode == 404 { throw URLError(.fileDoesNotExist) }
+                            guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+                                  http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(pin.imageSize)"
+                            else { throw URLError(.badServerResponse) }
+                            try FileManager.default.moveItem(at: part, to: staging.appending(path: String(index)))
+                        }
+                    }
+                    try await group.waitForAll()
                 }
-                try FileManager.default.removeItem(at: part)
+                for index in 0..<parts {
+                    let part = staging.appending(path: String(index))
+                    let handle = try FileHandle(forReadingFrom: part)
+                    defer { try? handle.close() }
+                    while let chunk = try handle.read(upToCount: 1024 * 1024) {
+                        try Task.checkCancellation()
+                        hash.update(data: chunk)
+                        try output.write(contentsOf: chunk)
+                    }
+                    try FileManager.default.removeItem(at: part)
+                }
+            } catch URLError.fileDoesNotExist {
+                hash = try await downloadLayer(pin, to: output, delegate: delegate)
             }
             guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == pin.digest else {
                 throw ArchiveBoxError.message("Couldn’t verify the ArchiveBox download.")
@@ -556,8 +622,12 @@ struct LocalServerProgress: View {
     var body: some View {
         if !local.downloads.isEmpty, let pin = LocalServer.bundledImage {
             TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                let received = local.downloads.reduce(Int64(0)) { $0 + $1.countOfBytesReceived }
-                let fraction = min(1, Double(received) / Double(pin.imageSize))
+                // A registry transfer is one compressed blob. Its byte count
+                // replaces the missing Live ranges and is smaller than EROFS.
+                let layer = local.downloads.last { $0.originalRequest?.url?.host == "ghcr.io" }
+                let received = layer?.countOfBytesReceived ?? local.downloads.reduce(Int64(0)) { $0 + $1.countOfBytesReceived }
+                let expected = layer?.countOfBytesExpectedToReceive ?? -1
+                let fraction = min(1, Double(received) / Double(expected > 0 ? expected : Int64(pin.imageSize)))
                 progress(fraction == 1 ? "Verifying download…" : "Downloading ArchiveBox…",
                          value: fraction, download: true)
             }

@@ -83,7 +83,7 @@ final class FirstRunUITests: XCTestCase {
         XCTAssertFalse(app.textFields["serverURL"].exists)
         capture("Welcome", app: app)
         app.buttons["setup.choose"].tap()
-        XCTAssertTrue(app.staticTexts["Where do you want your data to live?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Where do you want to save pages?"].waitForExistence(timeout: 5))
         // Keep the platform choices parallel even on narrow phones. A list of
         // stacked buttons can still pass every navigation assertion below.
         XCTAssertTrue(app.buttons["setup.remote"].label.contains("Recommended"))
@@ -134,7 +134,7 @@ final class FirstRunUITests: XCTestCase {
             XCTAssertFalse(app.textFields["serverURL"].exists)
             capture("Setup \(route)", app: app)
             app.buttons["setup.back"].tap()
-            XCTAssertTrue(app.staticTexts["Where do you want your data to live?"].waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Where do you want to save pages?"].waitForExistence(timeout: 5), app.debugDescription)
         }
         app.buttons["setup.remote"].tap()
         XCTAssertTrue(app.textFields["serverURL"].waitForExistence(timeout: 5))

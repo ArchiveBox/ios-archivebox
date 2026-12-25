@@ -71,7 +71,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["setup.connect"].waitForExistence(timeout: 5))
         capture("setup-mac", app: app)
         press(app.buttons["setup.back"])
-        XCTAssertTrue(app.staticTexts["Where do you want your data to live?"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Where do you want to save pages?"].waitForExistence(timeout: 5), app.debugDescription)
         press(app.buttons["setup.docker"])
         XCTAssertTrue(app.staticTexts["Install with Docker Compose"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["setup.connect"].waitForExistence(timeout: 5), app.debugDescription)

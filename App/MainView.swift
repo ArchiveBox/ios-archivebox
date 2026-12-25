@@ -38,7 +38,8 @@ struct MainView: View {
     @State private var searchText = ""
     #if os(macOS)
     @State private var searchField = NSTextField()
-    @State private var searchWidth: CGFloat = 180
+    @State private var detailWidth: CGFloat = 0
+    @State private var toolbarHeight: CGFloat = 0
     @State private var searchFocused = false
     @State private var backHistory: [Screen] = []
     @State private var forwardHistory: [Screen] = []
@@ -416,9 +417,12 @@ struct MainView: View {
             #if os(macOS)
             // Leave room for the navigation group and Settings' Save button so
             // AppKit keeps search visible in narrow windows.
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                min(560, max(160, min(geometry.size.width / 2, geometry.size.width - 280).rounded(.down)))
-            } action: { searchWidth = $0 }
+            .onGeometryChange(for: CGSize.self) { geometry in
+                CGSize(width: geometry.size.width, height: geometry.safeAreaInsets.top)
+            } action: { size in
+                detailWidth = size.width
+                toolbarHeight = size.height
+            }
             // Keep the tint behind the sidebar title. An opaque window toolbar
             // paints over that title even though it leaves toolbar items visible.
             .overlay {
@@ -510,6 +514,20 @@ struct MainView: View {
         }
         #else
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // AppKit can inset and round the sidebar independently of the window.
+        // Continue the header and paper behind that inset, including on resize.
+        .containerBackground(for: .window) {
+            GeometryReader { window in
+                if detailWidth > 0 && columnVisibility != .detailOnly {
+                    VStack(spacing: 0) {
+                        detailHeaderColor.frame(height: toolbarHeight)
+                        Color("SidebarStatusBackground")
+                    }
+                    .frame(width: max(0, window.size.width - detailWidth))
+                }
+            }
+            .ignoresSafeArea()
+        }
         #endif
     }
 
@@ -771,25 +789,7 @@ struct MainView: View {
 
     @ViewBuilder private func sidebarRowBackground(_ screen: Screen) -> some View {
         if selection == screen {
-            #if os(iOS)
             Self.controlShape.fill(Self.maroon)
-            #else
-            // Cut the notch from the ribbon itself so the material shows through.
-            GeometryReader { geometry in
-                let width = geometry.size.width
-                let height = geometry.size.height
-                Path { path in
-                    path.move(to: .zero)
-                    path.addLine(to: CGPoint(x: width, y: 0))
-                    path.addLine(to: CGPoint(x: width - 9, y: height / 2))
-                    path.addLine(to: CGPoint(x: width, y: height))
-                    path.addLine(to: CGPoint(x: 0, y: height))
-                    path.closeSubpath()
-                }
-                .fill(LinearGradient(colors: [Self.maroon, detailHeaderColor], startPoint: .leading, endPoint: .trailing))
-            }
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6))
-            #endif
         } else if screen == .snapshots {
             // Keep Library distinct even when another section is selected.
             Self.controlShape.fill(Self.manila.opacity(0.22))
@@ -827,6 +827,10 @@ struct MainView: View {
         if back { forwardHistory.append(selection) } else { backHistory.append(selection) }
         settings.preserveExplicitNavigation()
         self.selection = target
+    }
+
+    private var searchWidth: CGFloat {
+        min(560, max(160, min(detailWidth / 2, detailWidth - 280).rounded(.down)))
     }
 
     private var archiveSearch: some View {

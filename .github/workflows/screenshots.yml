@@ -204,10 +204,9 @@ jobs:
           # Safari 26.5 crashes on Web Locks during extension storage migration.
           runtime=$(xcrun simctl list runtimes available -j | jq -er '.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-4")) | .identifier')
           phone=$(xcrun simctl create 'iPhone 16e' 'iPhone 16e' "$runtime")
-          # Let XCTest resolve the prepared device while it is shut down.
-          # A first boot during the test starves WebKit and the keyboard.
+          # Keep this device running. Rebooting it during XCTest makes iOS
+          # startup services compete with the keyboard and WebKit again.
           xcrun simctl bootstatus "$phone" -b
-          xcrun simctl shutdown "$phone"
           echo "ARCHIVEBOX_SIMULATOR_UDID=$phone" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         if: matrix.platform == 'iphone'

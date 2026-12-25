@@ -112,7 +112,7 @@ YAML
   iphone|ipad)
     scheme=ArchiveBoxScreenshots
     if [[ "$platform" == iphone ]]; then device_prefix=iPhone; else device_prefix=iPad; fi
-    # CI creates a clean device without booting it. Reuse that
+    # CI prepares a clean device before capture. Reuse that
     # exact UDID so a second selection cannot accidentally boot another phone.
     device_id=${ARCHIVEBOX_SIMULATOR_UDID:-}
     if [[ -z "$device_id" ]]; then
@@ -134,14 +134,14 @@ YAML
       xcodegen generate --spec "$output/project.yml"
       project="$output/ArchiveBoxScreenshots.xcodeproj"
       scheme=ArchiveBoxIPhoneScreenshots
-      # Compile XCTest before first-boot Simulator services compete for CPU.
+      # Compile XCTest separately so it can run against the prebuilt app.
       xcodebuild -project "$project" -scheme "$scheme" \
         -destination 'generic/platform=iOS Simulator' -derivedDataPath "$output/DerivedData" \
         "${signing[@]}" \
         ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}" \
         ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}" build-for-testing
-      # Give XCTest the built app so it resolves the destination before first
-      # boot. During boot, CoreSimulator can stop listing devices to xcodebuild.
+      # Give XCTest the built app so it can install it directly on the
+      # prepared device without rebuilding against the runner's older SDK.
       runs=("$output"/DerivedData/Build/Products/"${scheme}"_*.xctestrun)
       [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]
       plutil -remove "$scheme.UseUITargetAppProvidedByTests" "${runs[0]}"

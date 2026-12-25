@@ -76,18 +76,17 @@ struct SidebarSummary: View {
         }
         .buttonStyle(.plain)
         .disabled(settings.verifiedServer == nil)
-        // Keep the backdrop opaque when the button's disabled style dims its label.
         #if os(iOS)
+        // Keep the backdrop opaque when the button's disabled style dims its label.
         .background {
             if compactHome {
                 RoundedRectangle(cornerRadius: 12).fill(Color("SidebarStatusBackground"))
             }
         }
         #else
-        .background(Color("SidebarStatusBackground").ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) {
-            Rectangle().fill(.primary.opacity(0.12)).frame(height: 2)
-        }
+        // The Mac sidebar supplies its own material behind the fixed footer.
+        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, 10)
         #endif
         .onHover { hoveringActivity = $0 }
         .help(failure ?? "Open live progress. Updates every five seconds while this sidebar is active. Collection size is based on stored archive files.")

@@ -33,6 +33,7 @@ struct MainView: View {
     // Editing the field must not navigate the results page until Return.
     @State private var searchText = ""
     @State private var searchField = NSTextField()
+    @State private var searchFocused = false
     #endif
     @State private var focusSearch: Screen?
     @State private var displayedPage: (screen: Screen, session: PageSession)?
@@ -454,10 +455,8 @@ struct MainView: View {
         .onChange(of: columnVisibility) { _, value in
             NSLog("ArchiveBox sidebar visibility changed: %@", String(describing: value))
         }
-        #endif
-        #if os(macOS)
-        .toolbarBackground(detailHeaderColor, for: .windowToolbar)
-        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        #else
+        .toolbarBackground(detailHeaderColor.opacity(0.09), for: .windowToolbar)
         #endif
     }
 
@@ -494,25 +493,20 @@ struct MainView: View {
             #else
             VStack(spacing: 0) {
                 Button(action: openAdd) {
-                    HStack {
-                        Label(Screen.add.info.title, systemImage: Screen.add.info.icon).fontWeight(.semibold)
-                        Spacer()
-                        Text("⌘N").font(.caption).accessibilityHidden(true)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(.white.opacity(selection == .add ? 0.3 : 0.15), in: RoundedRectangle(cornerRadius: 8))
+                    Label(Screen.add.info.title, systemImage: Screen.add.info.icon)
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .tint(detailHeaderColor)
+                .help("Add URLs (⌘N)")
                 .accessibilityAddTraits(selection == .add ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.add")
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .background(detailHeaderColor)
                 sidebarList
                     .scrollContentBackground(.hidden)
-                    .padding(.top, 4)
                 sidebarSummary()
             }
             #endif
@@ -550,7 +544,7 @@ struct MainView: View {
                         .resizable().scaledToFit().frame(width: 22, height: 22)
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                         .accessibilityHidden(true)
-                    Text("ArchiveBox").font(.headline).foregroundStyle(.white)
+                    Text("ArchiveBox").font(.headline)
                 }
             }
             .sharedBackgroundVisibility(.hidden)
@@ -666,12 +660,10 @@ struct MainView: View {
             }
             .keyboardShortcut("k")
             .accessibilityLabel("Search Archive")
-            ArchiveSearch(field: searchField, text: $searchText, submit: submitSearch)
+            ArchiveSearch(field: searchField, text: $searchText, focused: $searchFocused, submit: submitSearch)
                 .accessibilityIdentifier("sidebar.search")
             if searchText.isEmpty {
-                Text("⌘S").font(.caption)
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.tertiary))
+                Text("⌘S").font(.callout).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             } else {
                 Button {
@@ -685,9 +677,15 @@ struct MainView: View {
         }
         .buttonStyle(.plain)
         .disabled(settings.verifiedServer == nil)
-        .padding(.horizontal, 10)
-        .frame(minWidth: 180, idealWidth: 480, maxWidth: 560, minHeight: 32)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 14)
+        .frame(minWidth: 180, idealWidth: 420, maxWidth: 560, minHeight: 34)
+        .glassEffect(.regular, in: .capsule)
+        .overlay {
+            if searchFocused {
+                Capsule().stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private func focusArchiveSearch() {
@@ -853,20 +851,23 @@ struct MainView: View {
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
-                        .foregroundStyle(selection == screen ? Color.white : .primary)
+                        .foregroundStyle(selection == screen ? Color.pink : .primary.opacity(0.8))
                         #endif
                 }
                 .fontWeight(screen == .snapshots ? .semibold : .regular)
                 #if os(macOS)
-                .foregroundStyle(selection == screen ? Color.white : .primary)
-                .frame(minHeight: 30)
+                .frame(minHeight: 28)
                 #endif
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
                 .listRowInsets(sidebarRailInsets)
                 #if os(macOS)
-                .listRowBackground(selection == screen ? detailHeaderColor : Color.clear)
+                .listRowBackground(
+                    Capsule()
+                        .fill(selection == screen ? detailHeaderColor.opacity(0.2) : .clear)
+                        .padding(.horizontal, 8)
+                )
                 #else
                 .listRowBackground(selection == screen ? Color.accentColor.opacity(0.18) : Color.clear)
                 #endif
@@ -977,10 +978,13 @@ struct MainView: View {
 private struct ArchiveSearch: NSViewRepresentable {
     let field: NSTextField
     @Binding var text: String
+    @Binding var focused: Bool
     let submit: () -> Void
 
     func makeNSView(context: Context) -> NSTextField {
         field.placeholderString = "Search Archive"
+        // Draw focus around the entire search capsule, including its buttons.
+        field.focusRingType = .none
         field.isBordered = false
         field.drawsBackground = false
         field.usesSingleLineMode = true
@@ -1001,6 +1005,14 @@ private struct ArchiveSearch: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         let search: ArchiveSearch
         init(_ search: ArchiveSearch) { self.search = search }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            search.focused = true
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            search.focused = false
+        }
 
         func controlTextDidChange(_ notification: Notification) {
             search.text = search.field.stringValue

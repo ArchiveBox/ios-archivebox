@@ -650,6 +650,9 @@ struct MainView: View {
         .toolbar(removing: .sidebarToggle)
         .overlay {
             GeometryReader { geometry in
+                // macOS 26 can consume the top inset before laying out the
+                // sidebar. The detail column still measures the window toolbar.
+                let height = max(toolbarHeight, geometry.safeAreaInsets.top)
                 HStack(spacing: 2) {
                     sidebarToggle
                     historyButtons
@@ -677,10 +680,10 @@ struct MainView: View {
                 .padding(.leading, 80)
                 .padding(.trailing, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: geometry.safeAreaInsets.top)
+                .frame(height: height)
                 .background(Self.bookcloth, ignoresSafeAreaEdges: [])
                 .background(detailHeaderColor)
-                .offset(y: -geometry.safeAreaInsets.top)
+                .offset(y: -height)
             }
         }
         .navigationSplitViewColumnWidth(min: 240, ideal: 252)

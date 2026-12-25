@@ -179,8 +179,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                         ?? titles.allElementsBoundByIndex.first(where: \.isHittable)
                 }
                 var visibleSnapshot = visibleTitle()
-                // Use the same WebKit scroll area as assertPage rather than
-                // scrollTo's fallback for the separate Agent welcome panel.
+                // Scroll the WebKit document containing the search results.
                 for _ in 0..<8 where visibleSnapshot == nil {
                     app.webViews.firstMatch.scroll(byDeltaX: 0, deltaY: -280)
                     visibleSnapshot = visibleTitle()
@@ -218,12 +217,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             }
         }
         openScreen("agent", app: app)
-        let start = app.webViews.buttons["Start using Agent"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30), app.debugDescription)
-        scrollTo(start, app: app)
-        Thread.sleep(forTimeInterval: 10)
-        capture("agent-welcome", app: app)
-        dismissAgentWelcome(start, app: app)
+        captureAgentWelcome(app: app)
         assertPage("New session", app: app, type: pageTextType, screen: "agent")
         capture("agent", app: app)
         openScreen("openActivity", app: app)
@@ -318,9 +312,22 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
     }
 
-    private func dismissAgentWelcome(_ button: XCUIElement, app: XCUIApplication) {
+    private func captureAgentWelcome(app: XCUIApplication) {
+        let button = app.webViews.buttons["Start using Agent"]
+        XCTAssertTrue(button.waitForExistence(timeout: 30), app.debugDescription)
         #if os(iOS)
-        // WebKit can report buttons clipped by the scrollable welcome panel as hittable.
+        scrollTo(button, app: app)
+        #endif
+        Thread.sleep(forTimeInterval: 10)
+        capture("agent-welcome", app: app)
+
+        // WebKit reports the button as hittable even when clipped by the welcome
+        // panel. Scroll inside that panel so the click reaches the real button.
+        #if os(macOS)
+        let welcome = app.webViews.groups["ArchiveBox AI Agent"].firstMatch
+        XCTAssertTrue(welcome.isHittable, app.debugDescription)
+        welcome.scroll(byDeltaX: 0, deltaY: -280)
+        #else
         app.webViews.firstMatch.swipeUp()
         #endif
         press(button)
@@ -331,20 +338,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         for _ in 0..<8 {
             if element.isHittable { break }
             #if os(macOS)
-            if element.identifier.isEmpty {
-                // Target the real welcome content: window-relative coordinates
-                // land on the fixed status panel when its layout changes.
-                let welcome = app.webViews.descendants(matching: .any).matching(NSPredicate(
-                    format: "label CONTAINS %@ OR CAST(value, 'NSString') CONTAINS %@",
-                    "ArchiveBox AI Agent", "ArchiveBox AI Agent"))
-                let visible = welcome.allElementsBoundByIndex.first { $0.isHittable }
-                XCTAssertNotNil(visible, "Missing visible Agent welcome panel: \(app.debugDescription)")
-                visible?.scroll(byDeltaX: 0, deltaY: -280)
-            } else {
-                let pane = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
-                XCTAssertTrue(pane.exists, "Missing scroll pane for \(element.identifier)")
-                pane.scroll(byDeltaX: 0, deltaY: -280)
-            }
+            let pane = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
+            XCTAssertTrue(pane.exists, "Missing scroll pane for \(element.identifier)")
+            pane.scroll(byDeltaX: 0, deltaY: -280)
             #else
             app.swipeUp()
             #endif
@@ -408,12 +404,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         for (id, marker) in screens {
             openScreen(id, app: app)
             if id == "agent" {
-                let start = app.webViews.buttons["Start using Agent"]
-                XCTAssertTrue(start.waitForExistence(timeout: 30), app.debugDescription)
-                scrollTo(start, app: app)
-                Thread.sleep(forTimeInterval: 10)
-                capture("agent-welcome", app: app)
-                dismissAgentWelcome(start, app: app)
+                captureAgentWelcome(app: app)
             }
             assertPage(marker, app: app, screen: id)
 

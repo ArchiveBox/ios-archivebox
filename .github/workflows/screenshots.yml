@@ -106,7 +106,7 @@ jobs:
         platform: [iphone, macos]
     # Keep Mac WebKit on stable macOS26 (macOS27 fails IOSurface creation).
     # Safari26.5 crashes in WebLockRegistryProxy_RequestLock when the extension
-    # migrates storage. The real popup/save flow passes on iOS27.0.
+    # migrates storage. Run the Safari popup and save flow on iOS 27.
     runs-on: ${{ matrix.platform == 'iphone' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 45
     steps:
@@ -221,7 +221,10 @@ jobs:
           else
             # Leave the fresh phone shut down until XCTest has compiled.
             # First boot and the compiler compete for memory on the standard runner.
-            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 18 Pro' 'iPhone 18 Pro' 'iOS 27.0')
+            # Match the Simulator to its Xcode runtime. The 27.0 first boot
+            # saturates the hosted runner during keyboard and WebKit startup.
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 18 Pro' 'iPhone 18 Pro' 'iOS 27.2')
             export ARCHIVEBOX_SIMULATOR_UDID
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi

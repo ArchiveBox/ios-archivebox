@@ -67,7 +67,14 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         let login = try XCTUnwrap(URL(string: server)).appending(path: "admin/login/")
         safari.open(login)
-        assertPage("Log in to add, edit, and remove links", app: safari)
+        // assertPage enforces an authenticated document. Here we expect
+        // the signed-out form, including its password field.
+        let prompt = safari.webViews.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Log in to add, edit, and remove links")
+        ).firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 30), safari.debugDescription)
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 10), safari.debugDescription)
+        XCTAssertTrue(safari.webViews.secureTextFields.firstMatch.exists, safari.debugDescription)
         #endif
         let app = application
         app.launch()

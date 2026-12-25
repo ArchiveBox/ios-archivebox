@@ -220,7 +220,14 @@ jobs:
         # runner. The gallery drives a single client against this server.
         env:
           WEB_CONCURRENCY: '1'
-        run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
+        run: |
+          # papers-dl accepts 1.28.2, the last PyMuPDF wheel for Intel Macs.
+          # Keep the plugin's own pin on Apple Silicon.
+          if [[ "$RUNNER_ARCH" == "X64" ]]; then
+            export UV_OVERRIDE="$RUNNER_TEMP/screenshot-overrides.txt"
+            echo 'PyMuPDF==1.28.2' > "$UV_OVERRIDE"
+          fi
+          bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
       - name: Record capture provenance
         env:
           CAPTURE_PLATFORM: ${{ matrix.platform }}

@@ -208,8 +208,15 @@ final class SettingsModel {
         return (sample.progress, sample.latency, sample.refreshedAt)
     }
 
-    func recordSidebarProgress(_ progress: SidebarProgress, latency: Int, server: URL, token: String) {
+    func refreshSidebarProgress(server: URL, token: String, authentication: BrowserAuthentication) async throws {
+        // Use the embedded pages' in-memory session. A result can outlive
+        // the screen or the selected account while Passwords is open.
+        let start = ContinuousClock.now
+        let progress = try await authentication.sidebarProgress(server: server, token: token)
+        try Task.checkCancellation()
         guard server == verifiedServer, token == verifiedToken else { return }
+        let elapsed = start.duration(to: .now).components
+        let latency = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
         sidebarSample = SidebarSample(
             progress: progress.retainingCollection(from: sidebarStatus?.progress),
             latency: latency, refreshedAt: Date(), server: server, token: token

@@ -184,7 +184,17 @@ struct MainView: View {
             // A first embedded page otherwise pays for browser-session creation
             // after its tap. Begin it when the verified connection is available.
             pages.configure(server: server, baseURL: settings.displayedBaseURL, token: token)
-            try? await pages.authenticate()
+            do {
+                try await pages.authenticate()
+                // Home isn't mounted while signing in on a phone. Populate
+                // its first sample before Passwords can pause foreground polls.
+                if usesPhoneHome, compactColumn == .detail, settings.sidebarStatus == nil {
+                    try await settings.refreshSidebarProgress(server: server, token: token, authentication: pages.authentication)
+                }
+            } catch {
+                // Startup preloading is optional. The visible page and sidebar
+                // report errors through their usual request paths.
+            }
         }
         .confirmationDialog("Connect to this ArchiveBox server?", isPresented: $confirmingServer) {
             Button("Use this server") {

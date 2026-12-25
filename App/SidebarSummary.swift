@@ -122,7 +122,7 @@ struct SidebarSummary: View {
             if loginKey != credentials {
                 initialConnection = nil; failure = nil
                 loginKey = credentials
-                lastRequest = .distantPast
+                lastRequest = settings.sidebarStatus?.refreshedAt ?? .distantPast
             }
             guard polling, let server = settings.verifiedServer,
                   let token = settings.verifiedToken else { return }
@@ -136,17 +136,8 @@ struct SidebarSummary: View {
                     try Task.checkCancellation()
                     guard credentials == requestedCredentials else { return }
                     lastRequest = Date()
-                    // Use the same in-memory session as the embedded pages, bound
-                    // to this verified server/key pair. Credentials never follow redirects.
-                    let start = ContinuousClock.now
-                    let value = try await authentication.sidebarProgress(server: server, token: token)
-                    try Task.checkCancellation()
+                    try await settings.refreshSidebarProgress(server: server, token: token, authentication: authentication)
                     guard credentials == requestedCredentials else { return }
-                    let elapsed = start.duration(to: .now).components
-                    settings.recordSidebarProgress(
-                        value, latency: Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000),
-                        server: server, token: token
-                    )
                     initialConnection = true; failure = nil
                 } catch {
                     // Losing focus can suspend networking before task cancellation

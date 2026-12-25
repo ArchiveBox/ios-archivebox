@@ -1,0 +1,21 @@
+App/MainView.swift
+  s_5ec7e1aa914d69::t_48775c0bcb3458 36,418-422,687-688
+scripts/capture-app-screenshots.sh
+  s_5ec7e1aa914d69::t_19b5b779997949 143-152,177,180-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "551942821b28f7259d50d58a1f4d5c57dc0a0c38",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

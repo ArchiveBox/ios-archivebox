@@ -215,19 +215,32 @@ jobs:
         with:
           path: ~/Library/Application Support/abx/lib/puppeteer/cache/chrome
           key: native-gallery-chrome-v1-${{ runner.os }}-26-${{ runner.arch }}-${{ hashFiles('backend/uv.lock') }}
+      - name: Install papers-dl on Intel Macs
+        if: runner.arch == 'X64'
+        run: |
+          # abxpkg verifies every version in its managed environment. Supply
+          # papers-dl via its env provider on Intel, using the last Intel wheel.
+          uv run --frozen --project backend python - <<'PY'
+          import json, os, subprocess, sys
+          from importlib.resources import files
+          from pathlib import Path
+          plugin = json.loads((files("abx_plugins") / "plugins/papersdl/config.json").read_text())
+          binary = (plugin.get("binaries") or plugin["required_binaries"])[0]
+          args = binary["overrides"]["uv"]["install_args"]
+          if "PyMuPDF==2.3" in args:
+              args[args.index("PyMuPDF==2.3")] = "PyMuPDF==1.28.2"
+              root = Path(os.environ["RUNNER_TEMP"]) / "papers"
+              subprocess.run(["uv", "venv", "--python", sys.executable, root], check=True)
+              subprocess.run(["uv", "pip", "install", "--python", root / "bin/python", *args], check=True)
+              subprocess.run([root / "bin/papers-dl", "--version"], check=True)
+              (root.parent / "xcodegen/bin/papers-dl").symlink_to(root / "bin/papers-dl")
+          PY
       - name: Populate and start a disposable archive
         # Leave memory for Simulator startup on the standard Apple Silicon
         # runner. The gallery drives a single client against this server.
         env:
           WEB_CONCURRENCY: '1'
-        run: |
-          # papers-dl accepts 1.28.2, the last PyMuPDF wheel for Intel Macs.
-          # Keep the plugin's own pin on Apple Silicon.
-          if [[ "$RUNNER_ARCH" == "X64" ]]; then
-            export UV_OVERRIDE="$RUNNER_TEMP/screenshot-overrides.txt"
-            echo 'PyMuPDF==1.28.2' > "$UV_OVERRIDE"
-          fi
-          bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
+        run: bash scripts/start-screenshot-server.sh "$GITHUB_WORKSPACE/backend" "$RUNNER_TEMP/screenshot-server"
       - name: Record capture provenance
         env:
           CAPTURE_PLATFORM: ${{ matrix.platform }}

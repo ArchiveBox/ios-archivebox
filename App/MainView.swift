@@ -5,15 +5,15 @@ import AppIntents
 import CoreSpotlight
 #if os(iOS)
 import UIKit
-#else
-import WebKit
 #endif
+import WebKit
 
 struct MainView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @FocusState private var tabletSearchFocused: Bool
     #endif
     @Bindable var settings: SettingsModel
     var settingsNavigationID: UUID? = nil
@@ -30,7 +30,11 @@ struct MainView: View {
     // Use the preferred column for compact navigation. Forcing detailOnly
     // there also hides the sidebar when the window becomes wide again.
     @State private var compactColumn: NavigationSplitViewColumn = .detail
+    #if os(macOS)
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    #else
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    #endif
     @State private var archiveNavigation = ArchiveNavigation.shared
     @State private var searchQuery = ""
     @Environment(\.colorScheme) private var colorScheme
@@ -41,9 +45,9 @@ struct MainView: View {
     @State private var detailWidth: CGFloat = 0
     @State private var toolbarHeight: CGFloat = 0
     @State private var searchFocused = false
+    #endif
     @State private var backHistory: [Screen] = []
     @State private var forwardHistory: [Screen] = []
-    #endif
     @State private var focusSearch: Screen?
     @State private var displayedPage: (screen: Screen, session: PageSession)?
     @State private var snapshotDestination: URL?
@@ -287,10 +291,8 @@ struct MainView: View {
             if old != nil && old != new {
                 snapshotDestination = nil; searchQuery = ""
                 searchText = ""
-                #if os(macOS)
                 backHistory.removeAll()
                 forwardHistory.removeAll()
-                #endif
                 focusSearch = nil
                 displayedPage = nil
             }
@@ -410,67 +412,42 @@ struct MainView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // Fill the bottom inset while keeping the toolbar clear of web content.
+                    #if os(macOS)
+                    // With the window controls in the sidebar, the server's own
+                    // header can occupy the entire top edge of the detail column.
+                    .ignoresSafeArea(.container, edges: columnVisibility == .detailOnly ? .bottom : .vertical)
+                    #else
                     .ignoresSafeArea(.container, edges: .bottom)
+                    #endif
                 }
             }
             #if os(macOS)
-            // Leave room for the navigation group and Settings' Save button so
-            // AppKit keeps search visible in narrow windows.
             .onGeometryChange(for: CGSize.self) { geometry in
                 CGSize(width: geometry.size.width, height: geometry.safeAreaInsets.top)
             } action: { size in
                 detailWidth = size.width
                 toolbarHeight = size.height
             }
-            // Keep the tint behind the sidebar title. An opaque window toolbar
-            // paints over that title even though it leaves toolbar items visible.
-            .overlay {
-                GeometryReader { geometry in
-                    LinearGradient(colors: [detailHeaderColor, Self.maroon],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(height: geometry.safeAreaInsets.top)
-                        .offset(y: -geometry.safeAreaInsets.top)
-                }
-                .allowsHitTesting(false)
-            }
             .toolbar(removing: .title)
             .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    HStack(spacing: 2) {
-                        let hidden = columnVisibility == .detailOnly
-                        Button {
-                            withAnimation { columnVisibility = hidden ? .all : .detailOnly }
-                        } label: {
-                            Image(systemName: "sidebar.left").frame(width: 32, height: 30).contentShape(Rectangle())
+                // A collapsed sidebar still needs a way back. Only then does
+                // the traffic-light group need space above the web content.
+                if columnVisibility == .detailOnly {
+                    ToolbarItem(placement: .navigation) {
+                        HStack(spacing: 2) {
+                            sidebarToggle
+                            historyButtons
                         }
-                        .accessibilityLabel(hidden ? "Show Sidebar" : "Hide Sidebar")
-                        .help(hidden ? "Show Sidebar (⌃⌘S)" : "Hide Sidebar (⌃⌘S)")
-                        .padding(.trailing, 6)
-                        Button { navigate(back: true) } label: {
-                            Image(systemName: "chevron.backward").frame(width: 30, height: 30).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Back")
-                        .disabled(backHistory.isEmpty && currentPage?.canGoBack != true)
-                        .keyboardShortcut("[")
-                        .help("Back (⌘[)")
-                        Button { navigate(back: false) } label: {
-                            Image(systemName: "chevron.forward").frame(width: 30, height: 30).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Forward")
-                        .disabled(forwardHistory.isEmpty && currentPage?.canGoForward != true)
-                        .keyboardShortcut("]")
-                        .help("Forward (⌘])")
+                        .foregroundStyle(Self.cream)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.title3.weight(.medium))
-                    .tint(.white)
+                    .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .principal) {
+                        // Leave room for navigation and Settings’ Save button.
+                        archiveSearch
+                            .frame(width: min(560, max(160, min(detailWidth / 2, detailWidth - 390))))
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .principal) {
-                    archiveSearch
-                }
-                .sharedBackgroundVisibility(.hidden)
             }
             #else
             .navigationTitle(screen.info.title)
@@ -487,7 +464,9 @@ struct MainView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 // Pages without an embedded Back control still need navigation.
                 // Reserve space so the button cannot cover the page's own controls.
-                if screen != .settings && showsDetailBack &&
+                if screen != .settings && horizontalSizeClass == .regular && columnVisibility == .detailOnly {
+                    tabletHeader
+                } else if screen != .settings && showsDetailBack &&
                     !(displayedPage?.screen == screen && displayedPage?.session.nativeHeaderReady == true) {
                     HStack(spacing: 0) {
                         detailBackButton
@@ -518,14 +497,17 @@ struct MainView: View {
         // Continue the header and paper behind that inset, including on resize.
         .containerBackground(for: .window) {
             GeometryReader { window in
-                if detailWidth > 0 && columnVisibility != .detailOnly {
+                if columnVisibility == .detailOnly {
+                    detailHeaderColor.frame(height: toolbarHeight)
+                } else if detailWidth > 0 {
                     VStack(spacing: 0) {
-                        detailHeaderColor.frame(height: toolbarHeight)
+                        detailHeaderColor.frame(height: max(44, toolbarHeight))
                         Color("SidebarStatusBackground")
                     }
                     .frame(width: max(0, window.size.width - detailWidth))
                 }
             }
+            .background(Color(nsColor: .windowBackgroundColor))
             .ignoresSafeArea()
         }
         #endif
@@ -566,6 +548,12 @@ struct MainView: View {
             }
             #else
             VStack(spacing: 0) {
+                // Keep a single field editor when AppKit moves search to the toolbar.
+                if columnVisibility != .detailOnly {
+                    archiveSearch
+                        .padding(.horizontal, 10)
+                        .padding(.top, 8)
+                }
                 Button(action: openAdd) {
                     Label(Screen.add.info.title, systemImage: Screen.add.info.icon)
                         .fontWeight(.semibold)
@@ -595,46 +583,7 @@ struct MainView: View {
         .toolbar(usesPhoneHome || alignsTabletWebHeader ? .hidden : .automatic, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             if alignsTabletWebHeader {
-                // One-line embedded admin headers use a 44px border box.
-                HStack(spacing: 0) {
-                    Button {
-                        withAnimation { columnVisibility = .detailOnly }
-                    } label: {
-                        Image(systemName: "sidebar.left")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hide Sidebar")
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                        TextField("Search archive", text: $searchText,
-                                  prompt: Text("Search archive").foregroundStyle(Self.cream.opacity(0.9)))
-                            .textFieldStyle(.plain)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .onSubmit(submitSearch)
-                            .accessibilityIdentifier("sidebar.search")
-                        if !searchText.isEmpty {
-                            Button { searchText = "" } label: {
-                                Image(systemName: "xmark.circle.fill")
-                            }
-                            .accessibilityLabel("Clear search")
-                        }
-                    }
-                    .font(.subheadline)
-                    .tint(Self.cream)
-                    .disabled(settings.verifiedServer == nil)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 32)
-                    .background(.black.opacity(0.18), in: Self.controlShape)
-                    .padding(.trailing, 10)
-                }
-                .foregroundStyle(Self.cream)
-                .frame(height: 44)
-                .background(Self.bookcloth)
-                .background(detailHeaderColor.ignoresSafeArea(edges: .top))
+                tabletHeader
             }
         }
         .toolbar {
@@ -650,31 +599,48 @@ struct MainView: View {
         #endif
         #if os(macOS)
         .navigationTitle("ArchiveBox")
-        // Group the toggle with Back and Forward so it stays in the toolbar
-        // when the sidebar is hidden and never covers the wordmark.
         .toolbar(removing: .sidebarToggle)
         .overlay {
             GeometryReader { geometry in
-                Label("ArchiveBox", systemImage: "archivebox.fill")
-                    .font(.callout.weight(.semibold))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Self.cream)
-                    .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
+                HStack(spacing: 2) {
+                    sidebarToggle
+                    historyButtons
+                    Button {
+                        // The admin list is the unfiltered search destination.
+                        // Always leave a cached replay or filtered page behind.
+                        if let server = settings.verifiedServer {
+                            openSnapshot(server.appending(path: Screen.search.info.path))
+                        }
+                    } label: {
+                        Text("ArchiveBox")
+                            .font(.callout.weight(.semibold))
+                            .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(minHeight: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("sidebar.title")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity)
-                    .padding(.leading, 90)
-                    .padding(.trailing, 16)
-                    .frame(height: geometry.safeAreaInsets.top)
-                    .background(Self.bookcloth, ignoresSafeAreaEdges: [])
-                    .background(detailHeaderColor)
-                    .offset(y: -geometry.safeAreaInsets.top)
+                    .help("Snapshots")
+                    .disabled(settings.verifiedServer == nil)
+                }
+                .foregroundStyle(Self.cream)
+                .padding(.leading, 80)
+                .padding(.trailing, 8)
+                .frame(maxWidth: .infinity)
+                .frame(height: max(44, geometry.safeAreaInsets.top))
+                .background(Self.bookcloth, ignoresSafeAreaEdges: [])
+                .background(detailHeaderColor)
+                .offset(y: -geometry.safeAreaInsets.top)
             }
-            .allowsHitTesting(false)
         }
         #endif
+        #if os(macOS)
+        .navigationSplitViewColumnWidth(min: 240, ideal: 252)
+        #else
         .navigationSplitViewColumnWidth(min: 210, ideal: 240)
+        #endif
     }
 
     private var sidebarList: some View {
@@ -773,12 +739,9 @@ struct MainView: View {
                           server: settings.verifiedServer, token: settings.verifiedToken)
     }
 
+    // Match the web admin header so both columns share one continuous band.
     private var detailHeaderColor: Color {
-        #if os(macOS)
-        Color(red: 0.56, green: 0.12, blue: 0.17)
-        #else
         Color(red: 165.0 / 255, green: 28.0 / 255, blue: 80.0 / 255)
-        #endif
     }
 
     private static let maroon = Color(red: 0.40, green: 0.08, blue: 0.13)
@@ -809,7 +772,50 @@ struct MainView: View {
         }
     })
 
-    #if os(macOS)
+    private var sidebarToggle: some View {
+        let hidden = columnVisibility == .detailOnly
+        return Button {
+            withAnimation { columnVisibility = hidden ? .all : .detailOnly }
+        } label: {
+            Image(systemName: "sidebar.left")
+                #if os(macOS)
+                .font(.title3)
+                .frame(width: 30, height: 30)
+                #else
+                .frame(width: 44, height: 44)
+                #endif
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hidden ? "Show Sidebar" : "Hide Sidebar")
+        .help(hidden ? "Show Sidebar" : "Hide Sidebar")
+    }
+
+    private var historyButtons: some View {
+        HStack(spacing: 0) {
+            historyButton(back: true)
+            historyButton(back: false)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func historyButton(back: Bool) -> some View {
+        Button { navigate(back: back) } label: {
+            Image(systemName: back ? "chevron.backward" : "chevron.forward")
+                #if os(macOS)
+                .frame(width: 24, height: 32)
+                #else
+                .frame(width: 44, height: 44)
+                #endif
+                .contentShape(Rectangle())
+        }
+        .disabled(back ? backHistory.isEmpty && currentPage?.canGoBack != true
+                       : forwardHistory.isEmpty && currentPage?.canGoForward != true)
+        .accessibilityLabel(back ? "Back" : "Forward")
+        .keyboardShortcut(back ? "[" : "]")
+        .help(back ? "Back (⌘[)" : "Forward (⌘])")
+    }
+
     private var currentPage: PageSession? {
         displayedPage?.screen == selection ? displayedPage?.session : nil
     }
@@ -829,10 +835,7 @@ struct MainView: View {
         self.selection = target
     }
 
-    private var searchWidth: CGFloat {
-        min(560, max(160, min(detailWidth / 2, detailWidth - 280).rounded(.down)))
-    }
-
+    #if os(macOS)
     private var archiveSearch: some View {
         HStack(spacing: 8) {
             Button(action: focusArchiveSearch) {
@@ -857,11 +860,11 @@ struct MainView: View {
         }
         .buttonStyle(.plain)
         .disabled(settings.verifiedServer == nil)
-        .padding(.horizontal, 14)
-        .frame(width: searchWidth)
-        .frame(minHeight: 34)
-        .glassEffect(.regular, in: Self.controlShape)
-        .background(Color("SidebarStatusBackground"), in: Self.controlShape)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 32)
+        .background(Color("SidebarStatusBackground").opacity(columnVisibility == .detailOnly ? 1 : 0), in: Self.controlShape)
+        .background(.background.opacity(0.8), in: Self.controlShape)
+        .overlay(Self.controlShape.strokeBorder(.primary.opacity(0.14)))
         .overlay {
             if searchFocused {
                 Self.controlShape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
@@ -876,13 +879,15 @@ struct MainView: View {
            browser.isFindBarVisible {
             browser.finder.performAction(.hideFindInterface)
         }
-        // The window toolbar and split view have separate SwiftUI focus scopes.
         // AppKit can transfer focus directly from the web page to the field editor.
         if searchField.isEnabled { searchField.selectText(nil) }
     }
     #endif
 
     private func submitSearch() {
+        #if os(iOS)
+        tabletSearchFocused = false
+        #endif
         focusSearch = nil
         searchQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         reloadIDs[.search] = UUID()
@@ -931,12 +936,48 @@ struct MainView: View {
         .disabled(settings.verifiedServer == nil)
     }
 
+    private var tabletHeader: some View {
+        // One-line embedded admin headers use a 44px border box.
+        HStack(spacing: 0) {
+            sidebarToggle
+            // Give the editor room for the query on narrow iPad rails.
+            if !tabletSearchFocused { historyButtons }
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                TextField("Search archive", text: $searchText,
+                          prompt: Text("Search").foregroundStyle(Self.cream.opacity(0.9)))
+                    .focused($tabletSearchFocused)
+                    .textFieldStyle(.plain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit(submitSearch)
+                    .accessibilityIdentifier("sidebar.search")
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .font(.subheadline)
+            .tint(Self.cream)
+            .disabled(settings.verifiedServer == nil)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(.black.opacity(0.18), in: Self.controlShape)
+            .padding(.trailing, 10)
+        }
+        .foregroundStyle(Self.cream)
+        .frame(height: 44)
+        .background(Self.bookcloth)
+        .background(detailHeaderColor.ignoresSafeArea(edges: .top))
+    }
+
     private var alignsTabletWebHeader: Bool {
         // Only a persistent sidebar sits beside the embedded admin header.
-        // Settings, Activity and the dedicated replay header retain their own chrome.
         horizontalSizeClass == .regular && columnVisibility != .detailOnly
-            && selection != nil && selection != .settings && selection != .activity
-            && !(selection == .snapshots && snapshotDestination != nil)
+            && selection != nil && selection != .settings
     }
 
     private var sidebarTitle: some View {
@@ -1108,12 +1149,10 @@ struct MainView: View {
     }
 
     private func select(_ screen: Screen) {
-        #if os(macOS)
-        forwardHistory.removeAll()
-        if let selection, selection != screen {
-            backHistory.append(selection)
+        if !usesPhoneHome {
+            forwardHistory.removeAll()
+            if let selection, selection != screen { backHistory.append(selection) }
         }
-        #endif
         selection = screen
     }
 

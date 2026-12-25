@@ -13,6 +13,8 @@ import UIKit
     var errorMessage: String?
     var isLoading = true
     var navigationLoading = false
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
     var nativeHeaderReady = false
     @ObservationIgnored private var receivedHeader = false
     var loadingProgress = 0.0
@@ -30,8 +32,6 @@ import UIKit
     // Focus must wait for the editor and its window, not unrelated subresources.
     var canFocusSearch: Bool { webViewMounted && searchEditorReady }
     #else
-    private(set) var canGoBack = false
-    private(set) var canGoForward = false
     var canFocusSearch: Bool { !isLoading && !navigationLoading }
     #endif
     private let diagnosticID = String(UUID().uuidString.prefix(8))
@@ -52,7 +52,6 @@ import UIKit
                 }
             }
         ]
-        #if os(macOS)
         // Same-document navigations can change history without a loading event.
         loadingObservations.append(page.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.canGoBack = self?.page.canGoBack == true }
@@ -60,7 +59,6 @@ import UIKit
         loadingObservations.append(page.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.canGoForward = self?.page.canGoForward == true }
         })
-        #endif
         // Present the document as soon as WebKit starts rendering it. Archived
         // subframes may keep loading long after the main page is usable.
         routing.didStartProvisional = { [weak self] _ in
@@ -430,7 +428,13 @@ struct ServerWebView: View {
 #if os(macOS)
 private struct EmbeddedWebView: NSViewRepresentable {
     let page: WKWebView
-    func makeNSView(context: Context) -> BrowserScrollView { BrowserScrollView() }
+    func makeNSView(context: Context) -> BrowserScrollView {
+        let scrollView = BrowserScrollView()
+        // SwiftUI already accounts for the window controls when the sidebar
+        // is collapsed. A second AppKit inset leaves a strip above the page.
+        scrollView.automaticallyAdjustsContentInsets = false
+        return scrollView
+    }
     func updateNSView(_ view: BrowserScrollView, context: Context) { view.display(page) }
 }
 #else

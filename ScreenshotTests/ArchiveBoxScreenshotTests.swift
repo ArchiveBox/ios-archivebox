@@ -142,9 +142,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 XCTAssertTrue(app.searchFields.matching(NSPredicate(format: "value == %@", "Spacecraft")).firstMatch.exists)
                 app.typeKey("s", modifierFlags: .command)
                 XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-                let search = app.toolbars.textFields["sidebar.search"]
+                let search = app.textFields["sidebar.search"]
                 XCTAssertTrue(search.isHittable)
-                XCTAssertLessThan(search.frame.midY, app.buttons["sidebar.add"].frame.minY)
+                XCTAssertLessThanOrEqual(search.frame.maxY, app.buttons["sidebar.add"].frame.minY)
+                XCTAssertLessThanOrEqual(search.frame.maxX, app.buttons["sidebar.add"].frame.maxX)
                 app.typeText("Voyager")
                 XCTAssertEqual(search.value as? String, "Voyager")
                 app.typeKey(.return, modifierFlags: [])
@@ -203,6 +204,13 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 reveal(app.descendants(matching: .any)["defaultPersona"].firstMatch, app: app)
             }
         }
+        #if os(macOS)
+        // The sidebar wordmark should leave Importers and open the snapshot
+        // admin list even when Library was last showing a saved page.
+        press(app.buttons["sidebar.title"])
+        assertPage("Webb", app: app)
+        assertPage("Spacecraft - NASA Science", app: app)
+        #endif
         openScreen("agent", app: app)
         captureAgentWelcome(app: app)
         assertPage("New session", app: app, type: pageTextType, screen: "agent")

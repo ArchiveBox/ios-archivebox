@@ -148,9 +148,9 @@ jobs:
       - name: Install XcodeGen
         if: matrix.platform == 'macos'
         run: brew install xcodegen
-      # Homebrew builds both tools and the OCR dependencies from source on
-      # Intel. Use the universal XcodeGen release and conda-forge's x86_64
-      # Tesseract so the capture deadline is spent running ArchiveBox.
+      # Intel Homebrew compiles the capture dependencies from source, exceeding
+      # the installer deadline. Provide prebuilt binaries for the full archive
+      # so abx install can find them through the standard environment provider.
       - name: Install iPhone capture tools
         if: matrix.platform == 'iphone'
         working-directory: ${{ runner.temp }}
@@ -163,9 +163,13 @@ jobs:
           chmod +x micromamba
           # The standalone libcurl in micromamba needs the runner's proxy CA explicitly.
           MAMBA_ROOT_PREFIX="$PWD/mamba" ./micromamba create --ssl-verify "${SSL_CERT_FILE:?}" \
-            -y -p "$PWD/ocr" -c conda-forge tesseract=5.5.5
-          # Expose only the two commands, keeping the runner's system tools.
-          ln -s "$PWD/ocr/bin/tesseract" xcodegen/bin/tesseract
+            -y -p "$PWD/tools" -c conda-forge tesseract=5.5.5 imagemagick libjxl-tools poppler ffmpeg ripgrep
+          # Keep conda's other executables out of the system toolchain.
+          for tool in tesseract convert magick djxl pdftoppm ffmpeg rg; do
+            test -x "$PWD/tools/bin/$tool"
+            ln -s "$PWD/tools/bin/$tool" "xcodegen/bin/$tool"
+          done
+          xcodegen/bin/convert -version
           xcodegen/bin/xcodegen --version
           xcodegen/bin/tesseract --list-langs | grep -Fx eng
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"

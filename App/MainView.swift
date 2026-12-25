@@ -87,7 +87,7 @@ struct MainView: View {
             case .bugs: ("Bug Reports", "ladybug", "https://github.com/ArchiveBox/ios-archivebox/issues")
             case .forum: ("Forum", "bubble.left.and.bubble.right", "https://zulip.archivebox.io")
             case .extensionSource: ("Browser Extension", "puzzlepiece.extension", "https://github.com/ArchiveBox/archivebox-browser-extension")
-            case .settings: ("Connection Settings", "gearshape", "")
+            case .settings: ("Settings", "gearshape", "")
             }
         }
         var isHelp: Bool { info.path.hasPrefix("https://") }
@@ -408,7 +408,7 @@ struct MainView: View {
                                 }
                                 #endif
                         } else {
-                            ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Choose Connection Settings to get started."))
+                            ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Choose Settings to get started."))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -428,8 +428,35 @@ struct MainView: View {
                 detailWidth = size.width
                 toolbarHeight = size.height
             }
+            // The grouped Settings form paints its own background under the
+            // transparent toolbar. Draw above that surface, below the controls.
+            .overlay {
+                if screen == .settings || columnVisibility == .detailOnly {
+                    GeometryReader { geometry in
+                        detailHeaderColor
+                            .frame(height: geometry.safeAreaInsets.top)
+                            .offset(y: -geometry.safeAreaInsets.top)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .toolbar(removing: .title)
             .toolbar {
+                if screen == .settings {
+                    ToolbarItem(placement: .navigation) {
+                        Text(screen.info.title)
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+                if columnVisibility != .detailOnly {
+                    // Retain the window controls' toolbar alignment on web pages
+                    // without drawing any native controls over the web header.
+                    ToolbarSpacer(.flexible, placement: .navigation)
+                }
                 // A collapsed sidebar still needs a way back. Only then does
                 // the traffic-light group need space above the web content.
                 if columnVisibility == .detailOnly {
@@ -452,6 +479,24 @@ struct MainView: View {
             #else
             .navigationTitle(screen.info.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .toolbar {
+                if screen == .settings {
+                    // A large navigation title scrolls out of view when the
+                    // keyboard opens. Keep Settings beside the Back control.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(screen.info.title)
+                            .font(.headline)
+                            .fixedSize()
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+            .toolbarBackground(detailHeaderColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar(screen == .settings ? .visible : .hidden, for: .navigationBar)
             .background {
                 if screen != .settings {
@@ -497,11 +542,9 @@ struct MainView: View {
         // Continue the header and paper behind that inset, including on resize.
         .containerBackground(for: .window) {
             GeometryReader { window in
-                if columnVisibility == .detailOnly {
-                    detailHeaderColor.frame(height: toolbarHeight)
-                } else if detailWidth > 0 {
+                if detailWidth > 0 && columnVisibility != .detailOnly {
                     VStack(spacing: 0) {
-                        detailHeaderColor.frame(height: max(44, toolbarHeight))
+                        detailHeaderColor.frame(height: toolbarHeight)
                         Color("SidebarStatusBackground")
                     }
                     .frame(width: max(0, window.size.width - detailWidth))
@@ -613,7 +656,7 @@ struct MainView: View {
                         }
                     } label: {
                         Text("ArchiveBox")
-                            .font(.callout.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -629,14 +672,12 @@ struct MainView: View {
                 .padding(.leading, 80)
                 .padding(.trailing, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: max(44, geometry.safeAreaInsets.top))
+                .frame(height: geometry.safeAreaInsets.top)
                 .background(Self.bookcloth, ignoresSafeAreaEdges: [])
                 .background(detailHeaderColor)
                 .offset(y: -geometry.safeAreaInsets.top)
             }
         }
-        #endif
-        #if os(macOS)
         .navigationSplitViewColumnWidth(min: 240, ideal: 252)
         #else
         .navigationSplitViewColumnWidth(min: 210, ideal: 240)
@@ -846,7 +887,7 @@ struct MainView: View {
             ArchiveSearch(field: searchField, text: $searchText, focused: $searchFocused, submit: submitSearch)
                 .accessibilityIdentifier("sidebar.search")
             if searchText.isEmpty {
-                Text("⌘S").font(.callout).foregroundStyle(.secondary)
+                Text("⌘S").font(.body).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             } else {
                 Button {
@@ -976,8 +1017,7 @@ struct MainView: View {
 
     private var alignsTabletWebHeader: Bool {
         // Only a persistent sidebar sits beside the embedded admin header.
-        horizontalSizeClass == .regular && columnVisibility != .detailOnly
-            && selection != nil && selection != .settings
+        horizontalSizeClass == .regular && columnVisibility != .detailOnly && selection != nil
     }
 
     private var sidebarTitle: some View {
@@ -1072,7 +1112,7 @@ struct MainView: View {
                         .foregroundStyle(selection == screen ? Self.ivory : iconColor)
                 }
                 #if os(macOS)
-                .font(screen == .snapshots ? .body : nil)
+                .font(.body)
                 .frame(minHeight: screen == .snapshots ? 32 : 28)
                 #else
                 .frame(minHeight: 44)
@@ -1127,9 +1167,10 @@ struct MainView: View {
     #if os(iOS)
     private var addPageReady: Bool {
         guard openingAdd, let page = addPage else { return false }
-        // The header script runs before the URL field and can precede
-        // WebKit's first paint by several seconds on a cold guest.
-        return !page.isLoading && (!page.navigationLoading || page.errorMessage != nil)
+        // PageSession clears isLoading when WebKit commits the document or
+        // reports an error. Mount the form then so a cold, offscreen WebView
+        // doesn't have to finish every subresource before it can be displayed.
+        return !page.isLoading
     }
     #endif
 

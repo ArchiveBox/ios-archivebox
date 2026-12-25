@@ -17,6 +17,7 @@ struct ArchiveBoxApp: App {
         Window("ArchiveBox", id: "main") {
             MainView(settings: settings, settingsNavigationID: settingsNavigationID, addNavigationID: addNavigationID)
         }
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 800, height: 760)
         .windowResizability(.contentMinSize)
         .commands {
@@ -147,7 +148,7 @@ final class ArchiveBoxServices: NSObject, NSApplicationDelegate, UNUserNotificat
             let content = UNMutableNotificationContent()
             do {
                 guard let configuration = try AppEnvironment.store.load().default_servers.first else {
-                    throw ArchiveBoxError.message("Open ArchiveBox Connection Settings and configure a server and API key first.")
+                    throw ArchiveBoxError.message("Open ArchiveBox Settings and configure a server and API key first.")
                 }
                 _ = try await ArchiveBoxClient().submit(urls: links, configuration: configuration)
                 content.title = "Added to ArchiveBox"

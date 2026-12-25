@@ -95,7 +95,7 @@ public struct TailscaleGuide: View {
             step(2, "Find your archive", "Search nearby computers, or paste the address from ArchiveBox Server’s Connection settings. Stay connected to Tailscale when using a private tailnet address.", icon: "magnifyingglass")
             Button("Find ArchiveBox servers", systemImage: "network") { discovery = true }
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("network.discover")
-            step(3, "Sign in once", "Select your server, choose Get Key, and sign in to ArchiveBox. Create an API key and paste it into Connection Settings. Tailscale connects the devices; your ArchiveBox key gives you access to the archive.", icon: "key")
+            step(3, "Sign in once", "Select your server, choose Get Key, and sign in to ArchiveBox. Create an API key and paste it into Settings. Tailscale connects the devices; your ArchiveBox key gives you access to the archive.", icon: "key")
         }
     }
 

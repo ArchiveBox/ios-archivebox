@@ -5,7 +5,7 @@ import Foundation
 enum AppEnvironment {
     static func requireConfiguration() throws -> ServerConfiguration {
         guard let configuration = try store.load().active_server else {
-            throw ArchiveBoxError.message("Open ArchiveBox → Connection Settings and save a server URL and API key first.")
+            throw ArchiveBoxError.message("Open ArchiveBox → Settings and save a server URL and API key first.")
         }
         return configuration
     }

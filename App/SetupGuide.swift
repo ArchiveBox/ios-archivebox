@@ -154,7 +154,7 @@ struct SetupGuide: View {
                        "On iOS or iPadOS 27 or later, choose Set up ArchiveBox, then This iPhone or This iPad. Create an administrator password and choose Download and Start.")
             }
             detail("Connect to your server", icon: "network",
-                   "Open Connection Settings and choose your server or enter its address. Choose Get Key to sign in.")
+                   "Open Settings and choose your server or enter its address. Choose Get Key to sign in.")
             networkAdvice
         }
     }
@@ -166,7 +166,7 @@ struct SetupGuide: View {
             detail("1. Set up ArchiveBox", icon: "desktopcomputer",
                    "Extract the ZIP, open ArchiveBox.exe and choose Set up on this PC. Create your administrator account.")
             detail("2. Connect your devices", icon: "network",
-                   "In Connection Settings, turn on Allow access from users on my Tailscale network. Connect this device to the same network and enter your PC’s Tailscale address.")
+                   "In Settings, turn on Allow access from users on my Tailscale network. Connect this device to the same network and enter your PC’s Tailscale address.")
             networkAdvice
         }
     }
@@ -182,12 +182,12 @@ struct SetupGuide: View {
             detail("2. Create your account", icon: "person.crop.circle",
                    "Open the server’s Settings from its menu-bar icon and create an administrator account.")
             detail("3. Connect this app", icon: "link",
-                   "Return to Connection Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
+                   "Return to Settings. Connect to the server, choose Get Key, and paste the API key here. The key lets this app access your archive.")
             #if os(macOS)
             Button("Set up on this Mac", systemImage: "desktopcomputer") { useLocal() }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .accessibilityIdentifier("setup.local")
-            Text("This opens Run Server Locally in Connection Settings, where you can download or start the companion.")
+            Text("This opens Run Server Locally in Settings, where you can download or start the companion.")
                 .font(.caption).foregroundStyle(.secondary)
             #else
             ShareLink("Send the Mac setup guide", item: URL(string: "https://app.archivebox.io/#your-server-your-choice")!)
@@ -247,7 +247,7 @@ struct SetupGuide: View {
             detail("3. Create your account in the browser", icon: "person.crop.circle",
                    "On that computer, open http://admin.archivebox.localhost:5797/admin/ and follow the web setup to create your first administrator.")
             detail("4. Connect this app", icon: "link",
-                   "Use the server address that opens from this device. In Connection Settings, choose Get Key, sign in, create an API key, and paste it into the app.")
+                   "Use the server address that opens from this device. In Settings, choose Get Key, sign in, create an API key, and paste it into the app.")
             networkAdvice
         }
     }

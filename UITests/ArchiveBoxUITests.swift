@@ -45,6 +45,31 @@ final class LocalServerUITests: XCTestCase {
         let connected = app.buttons.matching(NSPredicate(format: "identifier == 'sidebar.openActivity' AND label CONTAINS 'Connected'")).firstMatch
         XCTAssertTrue(connected.waitForExistence(timeout: 180), app.debugDescription)
         print("ArchiveBox local restart through Connected took \(restart.duration(to: .now))")
+
+        // A regular iPad keeps the web view open while the same search draft
+        // moves between the two columns. Exercise this on the restored server.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let search = app.textFields["sidebar.search"]
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            XCTAssertLessThan(search.frame.maxY, app.buttons["sidebar.add"].frame.minY)
+            let sidebarWidth = app.buttons["sidebar.snapshots"].frame.width
+            app.buttons["sidebar.importers"].tap()
+            let back = app.buttons["Back"].firstMatch
+            XCTAssertTrue(back.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            back.tap()
+            XCTAssertTrue(app.buttons["sidebar.snapshots"].isSelected)
+            XCTAssertTrue(app.buttons["Forward"].firstMatch.isEnabled)
+            app.buttons["Hide Sidebar"].tap()
+            let show = app.buttons["Show Sidebar"]
+            XCTAssertTrue(show.waitForExistence(timeout: 5))
+            XCTAssertGreaterThan(search.frame.width, sidebarWidth)
+            search.tap()
+            search.typeText("NASA")
+            show.tap()
+            XCTAssertTrue(app.buttons["Hide Sidebar"].waitForExistence(timeout: 5))
+            XCTAssertEqual(search.value as? String, "NASA")
+            XCTAssertLessThan(search.frame.width, sidebarWidth)
+        }
     }
 }
 
@@ -289,7 +314,7 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(safari.buttons["Remove tag archivebox"].exists)
         safari.buttons["Done"].tap()
 
-        // The app was still on Connection Settings while Safari hosted the sheet.
+        // The app was still on Settings while Safari hosted the sheet.
         app.activate()
         XCTAssertTrue(app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "serverURL", first)).firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20))
@@ -532,7 +557,7 @@ final class ArchiveBoxUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         skipIntroductionIfNeeded(app)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         // Start with no saved key so an earlier test cannot make persistence
         // appear to work. Reset only this disposable simulator through its UI.
         let reset = app.buttons["setup.reset"]
@@ -561,7 +586,7 @@ final class ArchiveBoxUITests: XCTestCase {
         skipIntroductionIfNeeded(app)
         // Saved connections launch into the collection/sidebar. Inspect the key
         // through normal navigation instead of assuming Settings is still open.
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(app.secureTextFields["apiKey"].waitForExistence(timeout: 10))
         let restored = app.secureTextFields["apiKey"].value as? String ?? ""
         XCTAssertFalse(restored.isEmpty || restored == "••••••••••••••••")
@@ -575,7 +600,7 @@ final class ArchiveBoxUITests: XCTestCase {
         openScreen("Snapshots", app: app)
         XCTAssertTrue(app.webViews.links[title].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         attach("Authenticated snapshots after manual key entry", app: app)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         let key = app.secureTextFields["apiKey"]
         for _ in 0..<5 where !key.isHittable { app.swipeUp() }
         replace(key, with: "invalid-test-key")
@@ -672,7 +697,7 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(picker.isHittable, app.debugDescription)
         picker.tap()
         app.buttons["AppleAcceptance"].tap()
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(app.buttons["saveConnection"].isEnabled, app.debugDescription)
         app.buttons["saveConnection"].tap()
         app.swipeUp()
@@ -730,7 +755,7 @@ final class ArchiveBoxUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         skipIntroductionIfNeeded(app)
-        let settings = app.navigationBars["Connection Settings"]
+        let settings = app.navigationBars["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(settings.exists)
         replace(app.textFields["serverURL"], with: "http://127.0.0.1:1")
@@ -738,7 +763,7 @@ final class ArchiveBoxUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["sidebar.snapshots"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["sidebar.snapshots"].isEnabled)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(settings.exists)
         replace(app.textFields["serverURL"], with: server)
         XCTAssertTrue(app.staticTexts["Server connected"].waitForExistence(timeout: 20))
@@ -749,18 +774,18 @@ final class ArchiveBoxUITests: XCTestCase {
         username.tap()
         username.typeText("ios-test")
         username.typeText("\n")
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         openScreen("Snapshots", app: app)
         XCTAssertEqual(username.value as? String, "ios-test")
         attach("Archive admin login", app: app)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(app.textFields["serverURL"].exists)
         replace(app.textFields["serverURL"], with: server + "/admin/")
         XCTAssertFalse(app.webViews.firstMatch.exists)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["sidebar.snapshots"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["sidebar.snapshots"].isEnabled)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(settings.exists)
     }
 
@@ -770,7 +795,7 @@ final class ArchiveBoxUITests: XCTestCase {
         app.launch()
         skipIntroductionIfNeeded(app)
         // Run on a simulator configured through the app's normal connection UI.
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         XCTAssertTrue(app.staticTexts["Server connected"].waitForExistence(timeout: 20), app.debugDescription)
         openScreen("Snapshots", app: app)
         // Setup dialogs can also contain text fields. Scope this to the
@@ -803,7 +828,7 @@ final class ArchiveBoxUITests: XCTestCase {
         for _ in 0..<2 {
             app.launch()
             skipIntroductionIfNeeded(app)
-            openScreen("Connection Settings", app: app)
+            openScreen("Settings", app: app)
             XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 25), app.debugDescription)
             openScreen("Snapshots", app: app)
             XCTAssertTrue(embeddedBack(app).waitForExistence(timeout: 5), app.debugDescription)
@@ -1039,8 +1064,8 @@ final class ArchiveBoxUITests: XCTestCase {
             back.tap()
             XCTAssertTrue(app.buttons["sidebar.snapshots"].isHittable)
         }
-        openScreen("Connection Settings", app: app)
-        XCTAssertTrue(app.navigationBars["Connection Settings"].exists)
+        openScreen("Settings", app: app)
+        XCTAssertTrue(app.navigationBars["Settings"].exists)
         XCTAssertFalse(embeddedBack(app).exists)
     }
 
@@ -1094,7 +1119,7 @@ final class ArchiveBoxUITests: XCTestCase {
     private func connectForSearch(_ app: XCUIApplication, server: String, token: String) {
         app.launch()
         skipIntroductionIfNeeded(app)
-        openScreen("Connection Settings", app: app)
+        openScreen("Settings", app: app)
         // Start with exactly the connection installed by this test.
         let reset = app.buttons["setup.reset"]
         for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
@@ -1120,7 +1145,7 @@ final class ArchiveBoxUITests: XCTestCase {
     }
 
     private func openScreen(_ name: String, app: XCUIApplication) {
-        let identifiers = ["Search Archive": "search", "Add URLs": "add", "AI Agent": "agent", "Snapshots": "snapshots", "Domains": "domains", "Admin": "admin", "Users": "users", "Connection Settings": "settings"]
+        let identifiers = ["Search Archive": "search", "Add URLs": "add", "AI Agent": "agent", "Snapshots": "snapshots", "Domains": "domains", "Admin": "admin", "Users": "users", "Settings": "settings"]
         let item = app.buttons["sidebar." + identifiers[name]!]
         let sidebar = app.collectionViews.firstMatch
         if !sidebar.isHittable {
@@ -1177,7 +1202,7 @@ final class NetworkSetupUITests: XCTestCase {
         let url = app.textFields["serverURL"]
         XCTAssertLessThan(bonjour.frame.minY, url.frame.minY)
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Automatic discovery in Connection Settings"
+        attachment.name = "Automatic discovery in Settings"
         attachment.lifetime = .keepAlways
         add(attachment)
         bonjour.tap()

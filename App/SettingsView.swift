@@ -776,7 +776,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .scrollDismissesKeyboard(.immediately)
             .onSubmit { focusedField = nil }
-            .navigationTitle("Connection Settings")
+            .navigationTitle("Settings")
             .sheet(isPresented: $networkGuide) { TailscaleGuide(role: .client, connect: model.useDiscoveredServer) }
             .sheet(isPresented: $discovery) { ServerDiscoveryView(select: model.useDiscoveredServer) }
             .confirmationDialog("Reset this app’s setup?", isPresented: $confirmingReset) {

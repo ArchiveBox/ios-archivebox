@@ -20,7 +20,7 @@ struct AddURLsView: View {
                             .id(server).frame(maxWidth: .infinity)
                             .frame(height: geometry.size.height * 0.8)
                     } else {
-                        ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Set up Connection Settings to use the embedded Add URLs form."))
+                        ContentUnavailableView("Connect your server", systemImage: "network", description: Text("Set up Settings to use the embedded Add URLs form."))
                     }
                     VStack(alignment: .leading, spacing: 24) {
                     Text("More ways to add").font(.title2.bold())

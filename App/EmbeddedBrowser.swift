@@ -277,6 +277,14 @@ import UIKit
         // Match the companion's standalone monitor without stripping the admin
         // chrome from other screens or altering its server-owned polling code.
         configuration.websiteDataStore = authentication.dataStore
+        // Use the same system family as the sidebar only on the server's
+        // native chrome. Saved pages keep their original typography.
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+            const root = document.documentElement;
+            if (root.classList.contains('archivebox-native-app')) {
+                root.style.setProperty('--font-family-primary', '-apple-system, system-ui, sans-serif');
+            }
+            """, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         // Each page keeps the routing boundary of its configured connection.
         let routing = BrowserNavigation(baseURL: baseURL)
         // WKWebView exposes authenticated download and blob completion callbacks;
@@ -340,6 +348,22 @@ import UIKit
         let webPage = MountedWebView(frame: .zero, configuration: configuration)
         #else
         configuration.applicationNameForUserAgent = "ArchiveBoxNative/macOS"
+        // WebKit scrolls the document independently of the AppKit Find bar.
+        // Clamp only the top-level viewport so nested lists and replay frames
+        // keep their own scrolling and horizontal navigation still works.
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: """
+                document.documentElement.style.overscrollBehaviorY = 'none';
+                // Match the Mac compact toolbar's 40pt height. Leave the
+                // server's colors, breadcrumbs and wrapping behavior intact.
+                if (document.documentElement.classList.contains('archivebox-macos-app')) {
+                    const style = document.createElement('style');
+                    style.textContent = 'html.archivebox-macos-app #header.archivebox-app-header { min-height: 40px; padding-block: 7px !important; }';
+                    document.head.append(style);
+                }
+                """,
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
+        ))
         let webPage = WKWebView(frame: .zero, configuration: configuration)
         #endif
         #if os(iOS)
@@ -433,6 +457,7 @@ private struct EmbeddedWebView: NSViewRepresentable {
         // SwiftUI already accounts for the window controls when the sidebar
         // is collapsed. A second AppKit inset leaves a strip above the page.
         scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.verticalScrollElasticity = .none
         return scrollView
     }
     func updateNSView(_ view: BrowserScrollView, context: Context) { view.display(page) }

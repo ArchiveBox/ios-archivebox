@@ -7,6 +7,13 @@ import WebKit
 @MainActor public final class BrowserScrollView: NSScrollView {
     public let finder = NSTextFinder()
 
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Add URLs puts the browser and the native guide in a second scroll
+        // view. Its rubber band can pull the entire web header off the top.
+        if window != nil { enclosingScrollView?.verticalScrollElasticity = .none }
+    }
+
     public func display(_ page: WKWebView) {
         guard documentView !== page else { return }
         if isFindBarVisible { finder.performAction(.hideFindInterface) }

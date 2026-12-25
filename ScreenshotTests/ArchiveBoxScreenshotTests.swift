@@ -216,10 +216,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         assertPage("New session", app: app, type: pageTextType, screen: "agent")
         capture("agent", app: app)
         openScreen("openActivity", app: app)
-        // The live monitor renders download counts and queue state in its badge,
-        // not a Downloads heading. Check both current server telemetry fields.
+        // Both gallery crawls have finished. Check the actual idle rate,
+        // since Live Progress only displays RAM when memory is under pressure.
         assertPage("queued", app: app, type: pageTextType, screen: "activity")
-        assertPage("RAM", app: app, type: pageTextType, screen: "activity")
+        assertPage("0 URLs/hr", app: app, type: pageTextType, screen: "activity")
         capture("activity", app: app)
         openScreen("settings", app: app)
         XCTAssertTrue(app.textFields["serverURL"].waitForExistence(timeout: 20), app.debugDescription)
@@ -411,7 +411,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         }
         openScreen("openActivity", app: app)
         assertPage("queued", app: app, screen: "activity")
-        assertPage("RAM", app: app, screen: "activity")
+        assertPage("0 URLs/hr", app: app, screen: "activity")
         capture("activity", app: app)
 
         openScreen("add", app: app)

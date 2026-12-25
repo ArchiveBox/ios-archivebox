@@ -1,0 +1,21 @@
+.github/workflows/screenshots.yml
+  s_e2d50333f2035e::t_1cca216591c9b1 76,87-149,151,170-171,174,199,201-209,232,236-237,239-241,243
+scripts/start-screenshot-server.sh
+  s_e2d50333f2035e::t_b1c01fec975697 64-76,92-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7e8c268ee6fc5434c4de67e5fc6a38f110585e48",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

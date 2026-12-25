@@ -736,8 +736,11 @@ struct MainView: View {
     }
 
     private func sidebarSummary(compactHome: Bool = false) -> some View {
+        // Compact navigation can leave the split view in detailOnly after
+        // Back. On iPhone the Home row's own appearance tracks visibility.
+        let visible = compactHome || columnVisibility != .detailOnly
         let summary = SidebarSummary(settings: settings, authentication: pages.authentication,
-                       sidebarVisible: pollingServer != nil && columnVisibility != .detailOnly, compactHome: compactHome) { activate(.activity) }
+                       sidebarVisible: pollingServer != nil && visible, compactHome: compactHome) { activate(.activity) }
         #if os(iOS)
         // Keep the sidebar footprint stable while restoring a saved local server.
         let starting = settings.usingLocalServer && settings.localServer.status != nil

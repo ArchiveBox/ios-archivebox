@@ -143,6 +143,17 @@ jobs:
         run: |
           sudo mdutil -i off / /System/Volumes/Data
           mdutil -s / /System/Volumes/Data
+      - name: Complete first boot before starting the archive
+        if: matrix.platform == 'iphone'
+        run: |
+          # Keep first-boot data migration separate from Chrome, XCTest and
+          # the keyboard and WebKit services used by the connection form.
+          export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          phone=$(xcrun simctl create 'iPhone 18 Pro' 'iPhone 18 Pro' 'iOS 27.2')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl shutdown "$phone"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          echo "ARCHIVEBOX_SIMULATOR_UDID=$phone" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v4
         with:
           version: '10.33.2'
@@ -219,13 +230,6 @@ jobs:
           if [[ '${{ matrix.platform }}' == macos ]]; then
             bash ScreenshotTests/run-mac-gallery.sh
           else
-            # Leave the fresh phone shut down until XCTest has compiled.
-            # First boot and the compiler compete for memory on the standard runner.
-            # Match the Simulator to its Xcode runtime. The 27.0 first boot
-            # saturates the hosted runner during keyboard and WebKit startup.
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 18 Pro' 'iPhone 18 Pro' 'iOS 27.2')
-            export ARCHIVEBOX_SIMULATOR_UDID
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi
       - name: Validate this complete capture group
@@ -250,6 +254,12 @@ jobs:
             build/screenshots/${{ matrix.platform }}/metadata.json
           if-no-files-found: error
           retention-days: 14
+      - name: Identify crashing Simulator services
+        if: failure() && matrix.platform == 'iphone'
+        run: |
+          # Summarize process names only. Crash reports can contain user data.
+          find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -exec basename {} \; |
+            sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}.*//' | sort | uniq -c | sort -rn | sed -n '1,15p'
       - name: Preserve failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

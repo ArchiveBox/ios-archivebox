@@ -63,6 +63,14 @@ if (process.argv[2] === 'prepare') {
   const tag=`v${state.version}`, sha=git('rev-parse','HEAD');
   if(git('rev-parse',`release-candidate/${state.source}`)!==sha) throw Error('Not the reserved candidate');
   if(previous) git('merge-base','--is-ancestor',previous,sha);
+  // GitHub's workflow token cannot tag an older workflow revision. Leave
+  // publication to the queued push, never retarget these binaries to main.
+  git('fetch', 'origin', 'main');
+  const workflows = git('diff','--name-only',sha,'origin/main','--','.github/workflows',':!.github/workflows/pages.yml');
+  if (workflows) {
+    output({published:false, reason:'Superseded by newer workflows on main'});
+    process.exit(0);
+  }
   const body={tag_name:tag,target_commitish:sha,...(previous?{previous_tag_name:previous}:{})};
   const generated=JSON.parse(execFileSync('gh',['api',`repos/${repo}/releases/generate-notes`,'--input','-'],{input:JSON.stringify(body),encoding:'utf8'})).body;
   const contributorBlock=generated.match(/^## (?:New )?Contributors\n[\s\S]*?(?=^## |^\*\*Full Changelog|$(?![\s\S]))/m)?.[0]||'';

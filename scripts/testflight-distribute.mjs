@@ -6,7 +6,8 @@ import { setTimeout } from 'node:timers/promises';
 // distribution-signed build; betaAppReviewSubmissions is TestFlight review,
 // not public App Store submission (which can use the same uploaded build).
 const env = process.env;
-const key = createPrivateKey(readFileSync(env.ASC_KEY_PATH));
+const review = process.argv.includes('--review');
+const key = createPrivateKey(review ? env.ASC_PRIVATE_KEY : readFileSync(env.ASC_KEY_PATH));
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 async function api(path, method = 'GET', body) {
   // Short-lived JWTs are regenerated while Apple processes the uploaded builds.
@@ -29,6 +30,57 @@ if (!group.attributes.isInternalGroup || group.relationships.app.data.id !== env
 const publicGroup = env.ASC_PUBLIC_GROUP_ID ? (await api(`betaGroups/${env.ASC_PUBLIC_GROUP_ID}?include=app`)).data : null;
 if (publicGroup && (publicGroup.attributes.isInternalGroup || !publicGroup.attributes.publicLinkEnabled || publicGroup.relationships.app.data.id !== env.ASC_APP_ID)) {
   throw new Error('External group must belong to this app and have its public link enabled.');
+}
+
+async function verifyAssignment(build, groupId) {
+  let page = `betaGroups/${groupId}/relationships/builds?limit=200`;
+  let assigned = false;
+  while (page && !assigned) {
+    const members = await api(page);
+    assigned = members.data.some(item => item.id === build.id);
+    const next = members.links?.next;
+    if (next && !next.startsWith('https://api.appstoreconnect.apple.com/v1/')) throw new Error('Unexpected API pagination origin.');
+    page = next?.slice('https://api.appstoreconnect.apple.com/v1/'.length);
+  }
+  if (!assigned) throw new Error('TestFlight group assignment was not confirmed.');
+}
+
+async function externalReview(build, detail) {
+  let state = detail.attributes.externalBuildState;
+  if (state === 'READY_FOR_BETA_SUBMISSION') {
+    if (!review && env.QUEUE_BETA_REVIEW === 'true') return 'queued for scheduled beta review';
+    await api('betaAppReviewSubmissions', 'POST', { data: { type: 'betaAppReviewSubmissions', relationships: { build: { data: { type: 'builds', id: build.id } } } } });
+    state = (await api(`builds/${build.id}/buildBetaDetail`)).data.attributes.externalBuildState;
+  }
+  if (!['WAITING_FOR_BETA_REVIEW', 'IN_BETA_REVIEW', 'IN_BETA_TESTING', 'BETA_APPROVED'].includes(state)) {
+    throw new Error(`External beta testing requires attention: ${state}`);
+  }
+  return state;
+}
+
+if (review) {
+  if (!publicGroup) throw new Error('Missing external TestFlight group');
+  // Use the public group's actual membership as the queue. Never submit an
+  // arbitrary upload, or fall back to an older build after a newer review.
+  for (const platform of ['IOS', 'MAC_OS']) {
+    const query = new URLSearchParams({
+      'filter[app]': env.ASC_APP_ID, 'filter[betaGroups]': publicGroup.id,
+      'filter[preReleaseVersion.platform]': platform, 'filter[expired]': 'false',
+      include: 'preReleaseVersion,buildBetaDetail,betaGroups', sort: '-uploadedDate', limit: '1',
+    });
+    const result = await api(`builds?${query}`);
+    const build = result.data[0];
+    if (!build) throw new Error(`No active external ${platform} build`);
+    const version = result.included.find(item => item.type === 'preReleaseVersions' && item.id === build.relationships.preReleaseVersion.data.id);
+    const detail = result.included.find(item => item.type === 'buildBetaDetails' && item.id === build.relationships.buildBetaDetail.data.id);
+    const groups = build.relationships.betaGroups.data.map(item => item.id);
+    if (version.attributes.platform !== platform || build.attributes.processingState !== 'VALID' ||
+        !groups.includes(group.id) || !groups.includes(publicGroup.id)) {
+      throw new Error(`Unverified ${platform} build for beta review`);
+    }
+    console.log(`${platform} ${version.attributes.version} (${build.attributes.version}): ${await externalReview(build, detail)}`);
+  }
+  process.exit(0);
 }
 const pending = new Set(env.RELEASE_PLATFORM === 'both' ? ['IOS', 'MAC_OS'] : [env.RELEASE_PLATFORM === 'iOS' ? 'IOS' : 'MAC_OS']);
 // Xcode/altool reporting upload success only means Apple received the package.
@@ -67,23 +119,12 @@ while (pending.size && Date.now() < deadline) {
     if (!build.relationships.betaGroups?.data?.some(item => item.id === env.ASC_GROUP_ID)) {
       await api(`builds/${build.id}/relationships/betaGroups`, 'POST', { data: [{ type: 'betaGroups', id: env.ASC_GROUP_ID }] });
     }
-    let page = `betaGroups/${env.ASC_GROUP_ID}/relationships/builds?limit=200`;
-    let assigned = false;
-    while (page && !assigned) {
-      const members = await api(page);
-      assigned = members.data.some(item => item.id === build.id);
-      const next = members.links?.next;
-      if (next && !next.startsWith('https://api.appstoreconnect.apple.com/v1/')) throw new Error('Unexpected API pagination origin.');
-      page = next?.slice('https://api.appstoreconnect.apple.com/v1/'.length);
-    }
-    if (!assigned) throw new Error('TestFlight group assignment was not confirmed.');
+    await verifyAssignment(build, group.id);
     const message = `${version.platform} ${env.RELEASE_VERSION} (${env.RELEASE_BUILD}) assigned to ${group.attributes.name}`;
     console.log(message);
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${message}\n\n`);
     if (publicGroup) {
-      // External review quotas must not prevent the other platform from reaching
-      // VALID + verified internal assignment. Still fail after checking both so
-      // an incomplete public release can never appear successful.
+      // Check both platforms even when external assignment fails on one.
       try {
         const localizations = (await api(`builds/${build.id}/betaBuildLocalizations`)).data;
         if (!localizations.some(item => item.attributes.locale === 'en-US')) {
@@ -92,12 +133,8 @@ while (pending.size && Date.now() < deadline) {
         await api(`betaGroups/${publicGroup.id}/relationships/builds`, 'POST', { data: [{ type: 'builds', id: build.id }] });
         const detail = (await api(`builds/${build.id}/buildBetaDetail`)).data;
         await api(`buildBetaDetails/${detail.id}`, 'PATCH', { data: { type: 'buildBetaDetails', id: detail.id, attributes: { autoNotifyEnabled: true } } });
-        if (detail.attributes.externalBuildState === 'READY_FOR_BETA_SUBMISSION') {
-          await api('betaAppReviewSubmissions', 'POST', { data: { type: 'betaAppReviewSubmissions', relationships: { build: { data: { type: 'builds', id: build.id } } } } });
-        } else if (!['WAITING_FOR_BETA_REVIEW', 'IN_BETA_REVIEW', 'IN_BETA_TESTING', 'BETA_APPROVED'].includes(detail.attributes.externalBuildState)) {
-          throw new Error(`External beta testing requires attention: ${detail.attributes.externalBuildState}`);
-        }
-        const state = (await api(`builds/${build.id}/buildBetaDetail`)).data.attributes.externalBuildState;
+        await verifyAssignment(build, publicGroup.id);
+        const state = await externalReview(build, detail);
         const external = `${version.platform} external TestFlight: ${state}. Invitation: ${publicGroup.attributes.publicLink}`;
         console.log(external);
         if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${external}\n\n`);

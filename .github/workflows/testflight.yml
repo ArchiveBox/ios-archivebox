@@ -1,10 +1,14 @@
 name: TestFlight
 # "testflight" names the delivery environment; signing is App Store distribution.
 on:
+  # Apple permits six external reviews in 24 hours. Submit the latest build
+  # per platform twice daily, leaving room for an explicit manual release.
+  schedule:
+    - cron: '17 3,15 * * *'
   workflow_call:
     inputs:
       publish_testflight:
-        description: Upload builds to TestFlight and submit beta review
+        description: Upload builds to TestFlight and queue beta review
         type: boolean
         default: false
       platform:
@@ -36,7 +40,26 @@ permissions:
 concurrency:
   group: testflight
   cancel-in-progress: false
+  queue: max
 jobs:
+  review:
+    # A reusable call can also originate from the guest update schedule.
+    if: github.event_name == 'schedule' && !inputs.publish_testflight
+    runs-on: ubuntu-latest
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Submit the latest assigned builds for external TestFlight review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_APP_ID: '6769185501'
+          ASC_GROUP_ID: b81f9549-9f73-4e34-8204-14589fd2f58a
+          ASC_PUBLIC_GROUP_ID: ${{ vars.ASC_PUBLIC_GROUP_ID }}
+        run: node scripts/testflight-distribute.mjs --review
   release:
     if: inputs.publish_testflight
     runs-on: xcode-27
@@ -53,6 +76,7 @@ jobs:
       ASC_GROUP_ID: b81f9549-9f73-4e34-8204-14589fd2f58a
       ASC_PUBLIC_GROUP_ID: ${{ vars.ASC_PUBLIC_GROUP_ID }}
       RELEASE_REF: ${{ inputs.ref }}
+      QUEUE_BETA_REVIEW: ${{ inputs.ref != '' && github.event.inputs.publish_testflight != 'true' }}
       RELEASE_PLATFORM: ${{ inputs.platform || 'both' }}
       RELEASE_VERSION: ${{ inputs.version || '1.0' }}
     steps:

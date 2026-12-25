@@ -13,7 +13,9 @@ if (!/^sha256:[0-9a-f]{64}$/.test(image.digest) || !/^[0-9a-f]{40}$/.test(image.
 const lockPath = 'ServerApp/core-image.json';
 const lock = { version, digest: image.digest, revision: image.revision };
 git('fetch', 'origin', 'main', '--tags');
-git('merge', '--ff-only', 'origin/main');
+// A push must never reserve a different push's source with its own workflow.
+// The release script checks origin/main again before the atomic reservation.
+if (process.env.GITHUB_EVENT_NAME !== 'push') git('merge', '--ff-only', 'origin/main');
 const previous = existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, 'utf8')) : null;
 if (previous && /^\d+\.\d+\.\d+$/.test(previous.version)) {
   const currentParts = version.split('.').map(Number);

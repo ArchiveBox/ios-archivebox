@@ -182,6 +182,11 @@ jobs:
         run: |
           echo "BACKEND_REVISION=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           uv sync --frozen --project backend
+      # A cold Intel runner has to install the entire OCR dependency tree.
+      # Provision it before the per-binary provider deadline in abx install.
+      - name: Install Tesseract for screenshot captures
+        if: matrix.platform == 'iphone'
+        run: brew install tesseract && tesseract --version
       # Both capture lanes resolve the same pinned Chrome. Cache only the
       # provider's browser files; abx install still runs on every runner.
       - name: Reuse the pinned screenshot browser

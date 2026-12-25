@@ -49,19 +49,32 @@ jobs:
         with:
           fetch-depth: 0
           # Queued notifications must see the pin written by an earlier run.
-          ref: ${{ env.UNKERNEL_ONLY == 'true' && 'main' || github.sha }}
+          ref: main
+      # Check before either synchronizer can write main. A stale push used
+      # to fast-forward and reserve the newest source with the old workflow.
+      - name: Check for a newer app push
+        if: github.event_name == 'push'
+        run: |
+          # Bot-written pins and version commits do not trigger a push run.
+          changed=$(git diff --name-only "$GITHUB_SHA" HEAD -- . \
+            ':!.github/pages' ':!README.md' ':!docs/screenshots' ':!docs/site' ':!.github/workflows/pages.yml' \
+            ':!release.json' ':!ServerApp/core-image.json' ':!iOSLocalServer/core-image.json')
+          if [[ -n "$changed" ]]; then
+            echo 'A newer push will release the app.'
+            echo 'SUPERSEDED=true' >> "$GITHUB_ENV"
+          fi
       - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Resolve latest published stable ArchiveBox image
-        if: env.UNKERNEL_ONLY != 'true'
+        if: env.SUPERSEDED != 'true' && env.UNKERNEL_ONLY != 'true'
         run: uv run --no-project python ServerApp/server-image.py resolve --stable
       - name: Record the verified image as app source
-        if: env.UNKERNEL_ONLY != 'true'
+        if: env.SUPERSEDED != 'true' && env.UNKERNEL_ONLY != 'true'
         run: node scripts/sync-server-image.mjs
       - name: Check the published iOS Unkernel image
-        if: env.UNKERNEL_ONLY == 'true' || github.event_name == 'push'
+        if: env.SUPERSEDED != 'true' && (env.UNKERNEL_ONLY == 'true' || github.event_name == 'push')
         id: unkernel
         env:
           ARCHIVEBOX_DEV_DIGEST: ${{ inputs.archivebox_dev_digest }}
@@ -73,11 +86,10 @@ jobs:
             echo "version=$(node -p 'require("./ServerApp/core-image.json").version')" >> "$GITHUB_OUTPUT"
           fi
       - name: Select client distribution scope
+        if: env.SUPERSEDED != 'true'
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          SOURCE_SHA: ${{ github.sha }}
           ARCHIVEBOX_VERSION: ${{ inputs.archivebox_version }}
         run: |
           if test "$UNKERNEL_ONLY" = true || test "${{ steps.unkernel.outputs.changed }}" = true; then
@@ -89,9 +101,9 @@ jobs:
               echo 'client_changed=true' >> "$GITHUB_OUTPUT"
             fi
           else
-            base="$BEFORE_SHA"
-            if [[ ! "$base" =~ ^[0-9a-f]{40}$ || "$base" =~ ^0+$ ]]; then base="$(git rev-parse HEAD^)"; fi
-            changed_paths="$(git diff --name-only "$base" "$SOURCE_SHA")"
+            # Include client changes from pushes coalesced in the queue.
+            base=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+            changed_paths="$(git diff --name-only "$base" HEAD)"
             if grep -Eq '^(App/|iOSLocalServer/|MacApp/|MacLocalUI/|ShareExtension/|Widgets/|MacShareExtension/|SafariWebExtension/|Sources/|Package\.(swift|resolved)$|project\.yml$|scripts/(prepare-safari\.mjs|testflight[^/]*|verify-signing\.py)$|\.github/workflows/(testflight|release)\.yml$)' <<< "$changed_paths"; then
               echo 'client_changed=true' >> "$GITHUB_OUTPUT"
             else
@@ -99,7 +111,7 @@ jobs:
             fi
           fi
       - name: Reserve version for this main commit
-        if: env.UNKERNEL_ONLY != 'true' || steps.unkernel.outputs.changed == 'true'
+        if: env.SUPERSEDED != 'true' && (env.UNKERNEL_ONLY != 'true' || steps.unkernel.outputs.changed == 'true')
         id: version
         run: node scripts/release.mjs prepare
   release:

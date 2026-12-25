@@ -32,11 +32,6 @@ while true; do
         sleep 30
         continue
     fi
-    if [[ "$version" == "$(jq -er .version <<<"$previous")" ]]; then
-        echo "Already using ArchiveBox $version"
-        exit 0
-    fi
-
     # Only trust hashes from the published OCI bundle. A web server response
     # alone must never select executable content for the signed app.
     source=$(curl -fsSL "$runtime/artifacts/$version/version.json" | jq -er .image)
@@ -50,6 +45,13 @@ while true; do
     layer=$(docker buildx imagetools inspect "$registry@$manifest" --raw |
         jq -er '.layers | select(length == 1 and .[0].mediaType == "application/vnd.oci.image.layer.v1.tar+gzip") | .[0].digest')
     [[ "$layer" =~ ^sha256:[0-9a-f]{64}$ ]]
+    # The short version in the startup plan alone does not prove a match.
+    # Check the full promoted digest and the registry layer on no-op runs too.
+    if jq -e --arg version "$version" --arg layer "$layer" --argjson size "$(jq -er .imageSize <<<"$plan")" \
+        '.version == $version and .layerDigest == $layer and .imageSize == $size' <<<"$previous" >/dev/null; then
+        echo "Already using ArchiveBox $version ($layer)"
+        exit 0
+    fi
     # Release the extracted disk before checking for another promotion.
     (
         work=$(mktemp -d)

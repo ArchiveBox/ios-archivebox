@@ -104,7 +104,7 @@ def personalize():
     from archivebox.config.constants import CONSTANTS, CONSTANTS_CONFIG
     from archivebox.config import django
     from archivebox.config.common import get_config
-    from archivebox.misc.db import load_db_secret
+    from archivebox.misc.db import load_db_machine_configs, load_db_secret
     from django.conf import settings
     from archivebox.config.schema import ArchiveBoxConfig
 
@@ -150,7 +150,17 @@ def personalize():
         # bootstrap defaults if an existing collection cannot be read.
         from archivebox.config.configset import BaseConfigSet
         print("ARCHIVEBOX_STARTUP Opening the database…")
-        key = load_db_secret(config) or BaseConfigSet.load_from_file(CONSTANTS.CONFIG_FILE).get("SECRET_KEY")
+        machines = load_db_machine_configs(config, required=True)
+        key = load_db_secret(config, configs=machines) or BaseConfigSet.load_from_file(CONSTANTS.CONFIG_FILE).get("SECRET_KEY")
+        # Earlier iOS boots mirrored the key during init, before Machine.current
+        # could mark it as adopted. Only recover that device's existing key on
+        # a completed, single-machine install. Never choose between DB keys.
+        if not key and Path(".archivebox_version").is_file() and len(machines) == 1 and "_SECRET_KEY_DB" not in machines[0]:
+            from archivebox.machine.models import Machine
+
+            machine = Machine.current_readonly(fields=["config"])
+            if machine:
+                key = machine.config.get("SECRET_KEY")
         if not key:
             raise RuntimeError("Missing collection signing key")
     settings.SECRET_KEY = config.SECRET_KEY = key
@@ -270,6 +280,14 @@ connections.close_all()
 Path("ArchiveBox.conf").unlink()
 Path(".archivebox_id").unlink()
 encoded = personalize()
+
+if encoded:
+    # The template is already migrated. Register the device before init's
+    # file mirror enters its recursion guard, so startup persists the new
+    # collection signing key in Machine.config with its adoption marker.
+    from archivebox.machine.models import Machine
+
+    Machine.current()
 
 version = Path("/opt/archivebox/version").read_text().strip()
 stamp = Path(".archivebox_version")

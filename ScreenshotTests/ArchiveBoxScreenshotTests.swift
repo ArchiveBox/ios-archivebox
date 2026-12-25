@@ -164,6 +164,10 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 let clear = app.webViews.buttons["Clear search"].firstMatch
                 XCTAssertTrue(clear.waitForExistence(timeout: 5))
                 press(clear)
+                // Clear refocuses the query menu. Voyager remains in both lists
+                // but moves down a row when the unfiltered results arrive.
+                app.typeKey(.escape, modifierFlags: [])
+                assertPage("Webb", app: app)
                 // WKWebView can expose the anchor as text, so do not require a Link.
                 // A partial title also matches the separate "Select snapshot" checkbox.
                 let title = "Spacecraft - NASA Science"

@@ -1,0 +1,29 @@
+ServerApp/README.md
+  s_e2d50333f2035e::t_ef5ede7a08f9e5 116
+ServerApp/Sources/ArchiveBox.swift
+  s_e2d50333f2035e::t_6a1156f15eac72 28-30,102-103,127-128,134,137,184-185,207,231-234
+ServerApp/Sources/NativeMenus.swift
+  s_e2d50333f2035e::t_fda1022589bdb5 43,45,50-51,89
+ServerApp/Sources/ServerMenu.swift
+  s_e2d50333f2035e::t_100e957107f43a 10-12,60
+ServerApp/Sources/ToolbarBadges.swift
+  s_e2d50333f2035e::t_e6f845a691df1c 59,64-76,100-101,116
+ServerScreenshotTests/ServerScreenshotTests.swift
+  s_e2d50333f2035e::t_f4ad10fb1ed1eb 64-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcb14983a81b5c55b8c8414209452938ca1427a4",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

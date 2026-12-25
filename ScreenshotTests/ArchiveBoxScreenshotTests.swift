@@ -108,6 +108,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             // The system can start presenting Passwords after Back reveals Home.
             // Check for it in the same wait as the usable controls and collection totals.
             let deadline = ProcessInfo.processInfo.systemUptime + 20
+            // Cached totals can make Home ready while Passwords is still presenting.
+            // Use the same credential-exit check as the other sidebar paths.
+            self.declinePasswordPrompt(waitForPresentation: true)
             var ready = false
             repeat {
                 let transition = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -1054,8 +1057,9 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         safari.launch()
         let address = safari.textFields["Address"]
         XCTAssertTrue(address.waitForExistence(timeout: 10), safari.debugDescription)
-        press(address)
-        address.typeText("https://en.wikipedia.org/wiki/Web_archiving\n")
+        // Open the real page as in captureSafariExtension. Leaving the address
+        // editor active keeps XCTest waiting for Safari animations on every tap.
+        safari.open(URL(string: "https://en.wikipedia.org/wiki/Web_archiving")!)
         assertPage("Web archiving", app: safari)
         // Website share buttons also appear under Safari. Target Safari's native
         // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.

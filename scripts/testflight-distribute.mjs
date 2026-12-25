@@ -103,6 +103,32 @@ if (review) {
   process.exit(0);
 }
 const pending = new Set(env.RELEASE_PLATFORM === 'both' ? ['IOS', 'MAC_OS'] : [env.RELEASE_PLATFORM === 'iOS' ? 'IOS' : 'MAC_OS']);
+async function releaseBuilds() {
+  const query = new URLSearchParams({ 'filter[app]': env.ASC_APP_ID, 'filter[version]': env.RELEASE_BUILD, include: 'preReleaseVersion,buildBetaDetail,betaGroups', limit: '20' });
+  return api(`builds?${query}`);
+}
+
+function releaseVersion(result, build) {
+  const version = result.included?.find(item => item.type === 'preReleaseVersions' && item.id === build.relationships.preReleaseVersion.data.id)?.attributes;
+  return build.attributes.version === env.RELEASE_BUILD && version?.version === env.RELEASE_VERSION ? version : null;
+}
+
+// A scheduled guest update can already have delivered the iOS half of
+// this immutable release candidate. The distribution pass below still
+// checks processing, internal readiness and group membership for both.
+if (process.argv.includes('--uploaded')) {
+  const result = await releaseBuilds();
+  for (const build of result.data) {
+    const version = releaseVersion(result, build);
+    if (!version || !pending.has(version.platform)) continue;
+    if (build.attributes.processingState !== 'VALID' || build.attributes.expired) {
+      throw new Error(`${version.platform} build ${env.RELEASE_BUILD} exists but is not available for testing`);
+    }
+    console.log(version.platform === 'IOS' ? 'iOS' : 'macOS');
+  }
+  process.exit(0);
+}
+
 // Xcode/altool reporting upload success only means Apple received the package.
 // Require the exact marketing version + build + platform to process as VALID;
 // iOS acceptance must never conceal a rejected Mac delivery. Some rejected
@@ -111,11 +137,10 @@ const pending = new Set(env.RELEASE_PLATFORM === 'both' ? ['IOS', 'MAC_OS'] : [e
 const publicErrors = [];
 const deadline = Date.now() + 60 * 60 * 1000;
 while (pending.size && Date.now() < deadline) {
-  const query = new URLSearchParams({ 'filter[app]': env.ASC_APP_ID, 'filter[version]': env.RELEASE_BUILD, include: 'preReleaseVersion,buildBetaDetail,betaGroups', limit: '20' });
-  const result = await api(`builds?${query}`);
+  const result = await releaseBuilds();
   for (const build of result.data) {
-    const version = result.included?.find(item => item.type === 'preReleaseVersions' && item.id === build.relationships.preReleaseVersion.data.id)?.attributes;
-    if (!version || !pending.has(version.platform) || version.version !== env.RELEASE_VERSION) continue;
+    const version = releaseVersion(result, build);
+    if (!version || !pending.has(version.platform)) continue;
     const state = build.attributes.processingState;
     if (state === 'FAILED' || state === 'INVALID') throw new Error(`${version.platform} build processing ${state}`);
     if (state !== 'VALID') continue;
@@ -150,7 +175,9 @@ while (pending.size && Date.now() < deadline) {
         if (!localizations.some(item => item.attributes.locale === 'en-US')) {
           await api('betaBuildLocalizations', 'POST', { data: { type: 'betaBuildLocalizations', attributes: { locale: 'en-US', whatsNew: `ArchiveBox ${env.RELEASE_VERSION}: test server configuration, embedded archive browsing, share-sheet URL saving and Safari extension integration. Report issues at https://github.com/ArchiveBox/ios-archivebox/issues` }, relationships: { build: { data: { type: 'builds', id: build.id } } } } });
         }
-        await api(`betaGroups/${publicGroup.id}/relationships/builds`, 'POST', { data: [{ type: 'builds', id: build.id }] });
+        if (!build.relationships.betaGroups?.data?.some(item => item.id === publicGroup.id)) {
+          await api(`betaGroups/${publicGroup.id}/relationships/builds`, 'POST', { data: [{ type: 'builds', id: build.id }] });
+        }
         const detail = (await api(`builds/${build.id}/buildBetaDetail`)).data;
         await api(`buildBetaDetails/${detail.id}`, 'PATCH', { data: { type: 'buildBetaDetails', id: detail.id, attributes: { autoNotifyEnabled: true } } });
         await verifyAssignment(build, publicGroup.id);

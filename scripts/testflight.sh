@@ -99,8 +99,18 @@ cat > "$credentials/ExportOptions.plist" <<PLIST
 <key>uploadSymbols</key><true/>
 </dict></plist>
 PLIST
+# Only the release workflow pins an immutable candidate. Standalone uploads
+# must still validate their own package and use a new build number.
+uploaded=""
+if [[ -n "${RELEASE_REF:-}" ]]; then
+    uploaded=$(node scripts/testflight-distribute.mjs --uploaded)
+fi
 for platform in iOS macOS; do
     [[ "$RELEASE_PLATFORM" == both || "$RELEASE_PLATFORM" == "$platform" ]] || continue
+    if grep -Fxq "$platform" <<< "$uploaded"; then
+        echo "App Store Connect already has $platform $RELEASE_VERSION ($RELEASE_BUILD). Verifying distribution."
+        continue
+    fi
     scheme=ArchiveBox
     [[ "$platform" != macOS ]] || scheme=ArchiveBoxMac
     archive="$output/$scheme.xcarchive"

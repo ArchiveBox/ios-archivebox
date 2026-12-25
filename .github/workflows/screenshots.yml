@@ -198,6 +198,17 @@ jobs:
       - name: Install XcodeGen
         if: matrix.platform == 'macos'
         run: brew install xcodegen
+      - name: Finish initial Simulator migration before starting ArchiveBox
+        if: matrix.platform == 'iphone'
+        run: |
+          # Safari 26.5 crashes on Web Locks during extension storage migration.
+          runtime=$(xcrun simctl list runtimes available -j | jq -er '.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-4")) | .identifier')
+          phone=$(xcrun simctl create 'iPhone 17 Pro' 'iPhone 17 Pro' "$runtime")
+          # Let XCTest resolve the prepared device while it is shut down.
+          # A first boot during the test starves WebKit and the keyboard.
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl shutdown "$phone"
+          echo "ARCHIVEBOX_SIMULATOR_UDID=$phone" >> "$GITHUB_ENV"
       - name: Install prebuilt XcodeGen on Intel
         if: matrix.platform == 'iphone'
         working-directory: ${{ runner.temp }}
@@ -266,10 +277,6 @@ jobs:
           if [[ '${{ matrix.platform }}' == macos ]]; then
             bash ScreenshotTests/run-mac-gallery.sh
           else
-            # Safari 26.5 crashes on Web Locks during extension storage migration.
-            runtime=$(xcrun simctl list runtimes available -j | jq -er '.runtimes[] | select(.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-4")) | .identifier')
-            ARCHIVEBOX_SIMULATOR_UDID=$(xcrun simctl create 'iPhone 17 Pro' 'iPhone 17 Pro' "$runtime")
-            export ARCHIVEBOX_SIMULATOR_UDID
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi
       - name: Validate this complete capture group

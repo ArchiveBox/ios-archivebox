@@ -120,7 +120,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             declinePasswordPrompt()
             let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in homeReady() }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)), .completed,
-                           "Connected Home must show live activity, collection size, Search and Add")
+                           "Connected Home must show live activity, collection size, Search and Add. Activity showed \(homeProgress.exists ? homeProgress.label : "no card")")
         }
         XCTAssertTrue(homeReady(), app.debugDescription)
         XCTAssertLessThan(homeHeader.frame.midY, homeProgress.frame.minY)
@@ -198,7 +198,15 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 scrollTo(snapshot, app: app)
                 #endif
                 press(snapshot)
+                #if os(macOS)
+                // Show the replay at full width. Its original URL otherwise sits in
+                // the window's drag region on compact Mac windows.
+                press(app.buttons["Hide Sidebar"])
+                XCTAssertTrue(app.buttons["Show Sidebar"].waitForExistence(timeout: 5))
+                assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app, screen: "snapshot-detail")
+                #else
                 assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app)
+                #endif
                 // The URL is in the parent header and appears before the saved
                 // document loads. Require actual article text, not that header,
                 // so an unfinished WebView cannot become a gallery screenshot.
@@ -209,6 +217,8 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 #endif
                 capture("snapshot-detail", app: app)
                 #if os(macOS)
+                press(app.buttons["Show Sidebar"])
+                XCTAssertTrue(app.buttons["Hide Sidebar"].waitForExistence(timeout: 5))
                 app.typeKey("n", modifierFlags: .command)
                 let draft = app.webViews.textViews["URLs:"].firstMatch
                 XCTAssertTrue(draft.waitForExistence(timeout: 10))
@@ -800,7 +810,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // AppKit's remote web content did not expose the native WKWebView ID
         // in real CI, even with the page visibly rendered. Preserve its
         // existing content query rather than altering the accessibility tree.
-        let pages = app.webViews
+        // The original URL also appears on the grid. Wait for WebKit to
+        // expose the replay before testing the link or scrolling the article.
+        let pages = screen == "snapshot-detail"
+            ? app.webViews.containing(.button, identifier: "Toggle saved outputs")
+            : app.webViews
         #endif
         let content = pages.descendants(matching: type).matching(predicate)
         let deadline = ProcessInfo.processInfo.systemUptime + 30

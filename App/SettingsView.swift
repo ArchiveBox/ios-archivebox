@@ -325,7 +325,7 @@ final class SettingsModel {
 
     #if os(iOS)
     let localServer = LocalServer()
-    @ObservationIgnored weak var localBrowser: BrowserAuthentication?
+    @ObservationIgnored weak var browserAuthentication: BrowserAuthentication?
     var showLocalServer = false
     var usingLocalServer: Bool { LocalServer.installed && serverText == LocalServer.address }
 
@@ -506,10 +506,10 @@ final class SettingsModel {
             // Key validation alone does not prove that embedded pages can sign in.
             // Check the session endpoint before publishing a usable connection.
             #if os(iOS)
-            // The local guest runs one CPU. Keep the verified session in the
-            // sidebar's ephemeral cookie store so it can reuse this login.
-            if usingLocalServer, let localBrowser {
-                try await localBrowser.authenticate(server: server, token: token, force: true)
+            // Home needs this same session for live activity. Keep the verified
+            // login in the shared ephemeral store before returning to Home.
+            if let browserAuthentication {
+                try await browserAuthentication.authenticate(server: server, token: token, force: true)
             } else {
                 _ = try await client.browserSession(server: server, token: token)
             }

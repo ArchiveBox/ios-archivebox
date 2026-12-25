@@ -794,9 +794,18 @@ struct SettingsView: View {
                 #endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") { focusedField = nil; model.save() }
-                        .buttonStyle(.glassProminent).disabled(!model.canSave)
+                        #if os(macOS)
+                        .buttonStyle(.borderless)
+                        .tint(.white)
+                        #else
+                        .buttonStyle(.glassProminent)
+                        #endif
+                        .disabled(!model.canSave)
                         .accessibilityIdentifier("saveConnection")
                 }
+                #if os(macOS)
+                .sharedBackgroundVisibility(.hidden)
+                #endif
                 ToolbarItem(placement: .status) {
                     if model.busy && showAPIKey {
                         VStack(alignment: .leading) {

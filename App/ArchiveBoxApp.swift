@@ -20,6 +20,7 @@ struct ArchiveBoxApp: App {
         .defaultSize(width: 800, height: 760)
         .windowResizability(.contentMinSize)
         .commands {
+            SidebarCommands()
             CommandGroup(replacing: .newItem) {
                 OpenAddURLs(navigationID: $addNavigationID)
             }

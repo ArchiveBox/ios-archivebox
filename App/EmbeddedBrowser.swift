@@ -30,6 +30,8 @@ import UIKit
     // Focus must wait for the editor and its window, not unrelated subresources.
     var canFocusSearch: Bool { webViewMounted && searchEditorReady }
     #else
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
     var canFocusSearch: Bool { !isLoading && !navigationLoading }
     #endif
     private let diagnosticID = String(UUID().uuidString.prefix(8))
@@ -50,6 +52,15 @@ import UIKit
                 }
             }
         ]
+        #if os(macOS)
+        // Same-document navigations can change history without a loading event.
+        loadingObservations.append(page.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.canGoBack = self?.page.canGoBack == true }
+        })
+        loadingObservations.append(page.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.canGoForward = self?.page.canGoForward == true }
+        })
+        #endif
         // Present the document as soon as WebKit starts rendering it. Archived
         // subframes may keep loading long after the main page is usable.
         routing.didStartProvisional = { [weak self] _ in

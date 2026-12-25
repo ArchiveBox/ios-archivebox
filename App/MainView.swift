@@ -5,6 +5,8 @@ import AppIntents
 import CoreSpotlight
 #if os(iOS)
 import UIKit
+#else
+import WebKit
 #endif
 
 struct MainView: View {
@@ -36,6 +38,8 @@ struct MainView: View {
     @State private var searchField = NSTextField()
     @State private var searchWidth: CGFloat = 180
     @State private var searchFocused = false
+    @State private var backHistory: [Screen] = []
+    @State private var forwardHistory: [Screen] = []
     #endif
     @State private var focusSearch: Screen?
     @State private var displayedPage: (screen: Screen, session: PageSession)?
@@ -83,12 +87,6 @@ struct MainView: View {
     }
 
     var body: some View {
-        #if os(macOS)
-        // The Mac sidebar is permanent navigation; only iPhone/iPad collapse it.
-        let visibility = Binding.constant(NavigationSplitViewVisibility.all)
-        #else
-        let visibility = $columnVisibility
-        #endif
         Group {
             if !didChooseLaunchScreen {
                 ProgressView("Opening ArchiveBox…")
@@ -113,7 +111,7 @@ struct MainView: View {
                     activate(.settings)
                 })
             } else {
-                mainNavigation(visibility: visibility)
+                mainNavigation
             }
         }
         #if os(iOS)
@@ -282,7 +280,7 @@ struct MainView: View {
         }
         .onChange(of: settings.adminNavigationID) {
             cancelOpeningAdd()
-            selection = .admin
+            select(.admin)
             compactColumn = .detail
             #if os(iOS)
             columnVisibility = .detailOnly
@@ -296,6 +294,8 @@ struct MainView: View {
                 snapshotDestination = nil; searchQuery = ""
                 #if os(macOS)
                 searchText = ""
+                backHistory.removeAll()
+                forwardHistory.removeAll()
                 #endif
                 focusSearch = nil
                 displayedPage = nil
@@ -328,8 +328,8 @@ struct MainView: View {
             .accessibilityIdentifier("server.switching")
     }
 
-    private func mainNavigation(visibility: Binding<NavigationSplitViewVisibility>) -> some View {
-        NavigationSplitView(columnVisibility: visibility, preferredCompactColumn: $compactColumn) {
+    private var mainNavigation: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             sidebarColumn
         } detail: {
             let screen = selection ?? .settings
@@ -416,15 +416,16 @@ struct MainView: View {
                 }
             }
             #if os(macOS)
-            // Leave room for Settings' Save button so AppKit keeps search visible in narrow windows.
+            // Leave room for the navigation group and Settings' Save button so
+            // AppKit keeps search visible in narrow windows.
             .onGeometryChange(for: CGFloat.self) { geometry in
-                min(560, max(180, (geometry.size.width / 2).rounded(.down)))
+                min(560, max(160, min(geometry.size.width / 2, geometry.size.width - 280).rounded(.down)))
             } action: { searchWidth = $0 }
             // Keep the tint behind the sidebar title. An opaque window toolbar
             // paints over that title even though it leaves toolbar items visible.
             .overlay {
                 GeometryReader { geometry in
-                    LinearGradient(colors: [detailHeaderColor, .pink.opacity(0.78), detailHeaderColor.opacity(0.85)],
+                    LinearGradient(colors: [detailHeaderColor, Color(red: 0.52, green: 0.09, blue: 0.16)],
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(height: geometry.safeAreaInsets.top)
                         .offset(y: -geometry.safeAreaInsets.top)
@@ -433,6 +434,37 @@ struct MainView: View {
             }
             .toolbar(removing: .title)
             .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 2) {
+                        let hidden = columnVisibility == .detailOnly
+                        Button {
+                            withAnimation { columnVisibility = hidden ? .all : .detailOnly }
+                        } label: {
+                            Image(systemName: "sidebar.left").frame(width: 32, height: 30).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(hidden ? "Show Sidebar" : "Hide Sidebar")
+                        .help(hidden ? "Show Sidebar (⌃⌘S)" : "Hide Sidebar (⌃⌘S)")
+                        .padding(.trailing, 6)
+                        Button { navigate(back: true) } label: {
+                            Image(systemName: "chevron.backward").frame(width: 30, height: 30).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Back")
+                        .disabled(backHistory.isEmpty && currentPage?.canGoBack != true)
+                        .keyboardShortcut("[")
+                        .help("Back (⌘[)")
+                        Button { navigate(back: false) } label: {
+                            Image(systemName: "chevron.forward").frame(width: 30, height: 30).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Forward")
+                        .disabled(forwardHistory.isEmpty && currentPage?.canGoForward != true)
+                        .keyboardShortcut("]")
+                        .help("Forward (⌘])")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.title3.weight(.medium))
+                    .tint(.white)
+                }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .principal) {
                     archiveSearch
                 }
@@ -512,33 +544,20 @@ struct MainView: View {
                 Button(action: openAdd) {
                     Label(Screen.add.info.title, systemImage: Screen.add.info.icon)
                         .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background(Self.sidebarAccent, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .tint(detailHeaderColor)
+                .buttonStyle(.plain)
                 .help("Add URLs (⌘N)")
                 .accessibilityAddTraits(selection == .add ? .isSelected : [])
                 .accessibilityIdentifier("sidebar.add")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                // Keep the shelf fixed below Add URLs as the collection scrolls.
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.74),
-                                                  Color(red: 0.86, green: 0.67, blue: 0.47),
-                                                  Color(red: 0.69, green: 0.48, blue: 0.32)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(height: 4)
-                    .shadow(color: .brown.opacity(0.35), radius: 3, y: 3)
-                    .padding(.horizontal, 10)
-                    .accessibilityHidden(true)
                 sidebarList
                     .scrollContentBackground(.hidden)
                 sidebarSummary()
-            }
-            .background {
-                LinearGradient(colors: [detailHeaderColor.opacity(0.14), Color.orange.opacity(0.06)],
-                               startPoint: .top, endPoint: .bottom)
             }
             #endif
         }
@@ -568,29 +587,29 @@ struct MainView: View {
         #endif
         #if os(macOS)
         .navigationTitle("ArchiveBox")
-        // A navigation toolbar item lands in the detail column on Mac. Use the
-        // sidebar's titlebar inset so the brand stays above Add URLs as it resizes.
+        // Group the toggle with Back and Forward so it stays in the toolbar
+        // when the sidebar is hidden and never covers the wordmark.
+        .toolbar(removing: .sidebarToggle)
         .overlay {
             GeometryReader { geometry in
-                HStack(spacing: 5) {
-                    Image("BrandLogo")
-                        .resizable().scaledToFit().frame(width: 18, height: 18)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                        .accessibilityHidden(true)
-                    Text("ArchiveBox")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .accessibilityIdentifier("sidebar.title")
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 16)
-                .frame(height: geometry.safeAreaInsets.top)
-                .background(detailHeaderColor)
-                .offset(y: -geometry.safeAreaInsets.top)
+                Label("ArchiveBox", systemImage: "archivebox.fill")
+                    .font(.callout.weight(.semibold))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.3), radius: 0.5, y: -0.5)
+                    .accessibilityIdentifier("sidebar.title")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity)
+                    .padding(.leading, 90)
+                    .padding(.trailing, 16)
+                    .frame(height: geometry.safeAreaInsets.top)
+                    .background(Self.bookcloth, ignoresSafeAreaEdges: [])
+                    .background(detailHeaderColor)
+                    .offset(y: -geometry.safeAreaInsets.top)
             }
             .allowsHitTesting(false)
         }
-        .toolbar(removing: .sidebarToggle)
         #endif
         .navigationSplitViewColumnWidth(min: 210, ideal: 240)
     }
@@ -694,6 +713,39 @@ struct MainView: View {
     }
 
     #if os(macOS)
+    private static let sidebarAccent = Color(red: 0.02, green: 0.39, blue: 0.40)
+
+    // Tile fine crosswise threads at a fixed scale so resizing the sidebar
+    // never stretches the fabric or changes its grain.
+    private static let bookcloth = ImagePaint(image: Image(size: CGSize(width: 32, height: 32)) { context in
+        for index in 0..<32 {
+            let light = 0.018 + Double(index * 7 % 11) * 0.004
+            let warp = CGRect(x: CGFloat(index), y: 0, width: 0.5, height: 32)
+            let weft = CGRect(x: 0, y: CGFloat(index), width: 32, height: 0.5)
+            context.fill(Path(warp), with: .color(.white.opacity(light)))
+            context.fill(Path(weft), with: .color(.black.opacity(light)))
+        }
+    })
+
+    private var currentPage: PageSession? {
+        displayedPage?.screen == selection ? displayedPage?.session : nil
+    }
+
+    private func navigate(back: Bool) {
+        guard let selection else { return }
+        // Each section owns its own WKWebView. Let it traverse links first,
+        // then switch sections without reloading the cached form or scroll position.
+        if let session = currentPage, back ? session.canGoBack : session.canGoForward {
+            session.errorMessage = nil
+            if back { session.page.goBack() } else { session.page.goForward() }
+            return
+        }
+        guard let target = back ? backHistory.popLast() : forwardHistory.popLast() else { return }
+        if back { forwardHistory.append(selection) } else { backHistory.append(selection) }
+        settings.preserveExplicitNavigation()
+        self.selection = target
+    }
+
     private var archiveSearch: some View {
         HStack(spacing: 8) {
             Button(action: focusArchiveSearch) {
@@ -722,7 +774,7 @@ struct MainView: View {
         .frame(width: searchWidth)
         .frame(minHeight: 34)
         .glassEffect(.regular, in: .capsule)
-        .background(.background.opacity(0.8), in: Capsule())
+        .background(.background, in: Capsule())
         .overlay {
             if searchFocused {
                 Capsule().stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
@@ -894,7 +946,7 @@ struct MainView: View {
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
-                        .foregroundStyle(colorScheme == .light ? detailHeaderColor : Color.pink)
+                        .foregroundStyle(colorScheme == .light ? Self.sidebarAccent : Color.teal)
                         #endif
                 }
                 .fontWeight(screen == .snapshots ? .semibold : .regular)
@@ -908,7 +960,7 @@ struct MainView: View {
                 #if os(macOS)
                 .listRowBackground(
                     Capsule()
-                        .fill(selection == screen ? detailHeaderColor.opacity(0.2) : .clear)
+                        .fill(selection == screen ? Color.teal.opacity(0.2) : .clear)
                         .padding(.horizontal, 8)
                 )
                 #else
@@ -971,6 +1023,16 @@ struct MainView: View {
         addPage = page
     }
 
+    private func select(_ screen: Screen) {
+        #if os(macOS)
+        forwardHistory.removeAll()
+        if let selection, selection != screen {
+            backHistory.append(selection)
+        }
+        #endif
+        selection = screen
+    }
+
     private func activate(_ screen: Screen, reloadIfSelected: Bool = true) {
         cancelOpeningAdd()
         settings.preserveExplicitNavigation()
@@ -984,7 +1046,7 @@ struct MainView: View {
                 reloadIDs[screen] = UUID()
             }
         }
-        selection = screen
+        select(screen)
         compactColumn = .detail
         #if os(iOS)
         // A compact split view needs a visibility change when returning to
@@ -998,7 +1060,7 @@ struct MainView: View {
         settings.preserveExplicitNavigation()
         snapshotDestination = url
         reloadIDs[.snapshots] = UUID()
-        selection = .snapshots
+        select(.snapshots)
         compactColumn = .detail
         #if os(iOS)
         columnVisibility = .detailOnly

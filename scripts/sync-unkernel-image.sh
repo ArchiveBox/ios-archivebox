@@ -76,6 +76,18 @@ while true; do
     echo "Superseded while preparing $version"
     printf '%s\n' "$previous" > "$pin"
 done
+# The guest can take minutes to publish after :dev moves. A newer app push
+# owns its own verification and release. Pages-only changes don't queue one,
+# so include those in the fast-forward before committing the verified pin.
+git fetch origin main
+changed=$(git diff --name-only HEAD origin/main -- . \
+    ':!.github/pages' ':!README.md' ':!docs/screenshots' ':!docs/site' ':!.github/workflows/pages.yml')
+if [[ -n "$changed" ]]; then
+    echo 'A newer push will release the app.'
+    echo 'SUPERSEDED=true' >> "$GITHUB_ENV"
+    exit 0
+fi
+git merge --ff-only origin/main
 git config user.name 'ArchiveBox Release Bot'
 git config user.email 'release-bot@archivebox.io'
 git add "$pin"

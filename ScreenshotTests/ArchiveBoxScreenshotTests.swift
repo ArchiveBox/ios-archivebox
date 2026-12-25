@@ -1087,7 +1087,17 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // Website share buttons also appear under Safari. Target Safari's native
         // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.
         let share = safari.toolbars.buttons["Share"].firstMatch
-        if !share.exists { press(safari.buttons["MoreMenuButton"]) }
+        if !share.exists {
+            // On first launch Safari points a tip at More. The button is
+            // already in the accessibility tree but the tip intercepts taps.
+            let closeTip = safari.buttons.matching(NSPredicate(
+                format: "identifier == 'xmark.circle.fill' AND label == 'Close'")).firstMatch
+            if closeTip.exists {
+                press(closeTip)
+                XCTAssertTrue(closeTip.waitForNonExistence(timeout: 5))
+            }
+            press(safari.buttons["MoreMenuButton"])
+        }
         let nativeShare = share.exists ? share : safari.buttons["ShareButton"]
         XCTAssertTrue(nativeShare.waitForExistence(timeout: 15), safari.debugDescription)
         press(nativeShare)

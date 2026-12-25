@@ -30,6 +30,7 @@ struct MainView: View {
     @State private var archiveNavigation = ArchiveNavigation.shared
     @State private var searchQuery = ""
     #if os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
     // Editing the field must not navigate the results page until Return.
     @State private var searchText = ""
     @State private var searchField = NSTextField()
@@ -419,6 +420,17 @@ struct MainView: View {
             .onGeometryChange(for: CGFloat.self) { geometry in
                 min(560, max(180, (geometry.size.width / 2).rounded(.down)))
             } action: { searchWidth = $0 }
+            // Keep the tint behind the sidebar title. An opaque window toolbar
+            // paints over that title even though it leaves toolbar items visible.
+            .overlay {
+                GeometryReader { geometry in
+                    LinearGradient(colors: [detailHeaderColor, .pink.opacity(0.78), detailHeaderColor.opacity(0.85)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(height: geometry.safeAreaInsets.top)
+                        .offset(y: -geometry.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
             .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -461,7 +473,7 @@ struct MainView: View {
             NSLog("ArchiveBox sidebar visibility changed: %@", String(describing: value))
         }
         #else
-        .toolbarBackground(detailHeaderColor.opacity(0.09), for: .windowToolbar)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         #endif
     }
 
@@ -510,9 +522,23 @@ struct MainView: View {
                 .accessibilityIdentifier("sidebar.add")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
+                // Keep the shelf fixed below Add URLs as the collection scrolls.
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.9, blue: 0.74),
+                                                  Color(red: 0.86, green: 0.67, blue: 0.47),
+                                                  Color(red: 0.69, green: 0.48, blue: 0.32)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(height: 4)
+                    .shadow(color: .brown.opacity(0.35), radius: 3, y: 3)
+                    .padding(.horizontal, 10)
+                    .accessibilityHidden(true)
                 sidebarList
                     .scrollContentBackground(.hidden)
                 sidebarSummary()
+            }
+            .background {
+                LinearGradient(colors: [detailHeaderColor.opacity(0.14), Color.orange.opacity(0.06)],
+                               startPoint: .top, endPoint: .bottom)
             }
             #endif
         }
@@ -553,11 +579,13 @@ struct MainView: View {
                         .accessibilityHidden(true)
                     Text("ArchiveBox")
                         .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
                         .accessibilityIdentifier("sidebar.title")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, 16)
                 .frame(height: geometry.safeAreaInsets.top)
+                .background(detailHeaderColor)
                 .offset(y: -geometry.safeAreaInsets.top)
             }
             .allowsHitTesting(false)
@@ -694,6 +722,7 @@ struct MainView: View {
         .frame(width: searchWidth)
         .frame(minHeight: 34)
         .glassEffect(.regular, in: .capsule)
+        .background(.background.opacity(0.8), in: Capsule())
         .overlay {
             if searchFocused {
                 Capsule().stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
@@ -865,7 +894,7 @@ struct MainView: View {
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
-                        .foregroundStyle(selection == screen ? Color.pink : .primary.opacity(0.8))
+                        .foregroundStyle(colorScheme == .light ? detailHeaderColor : Color.pink)
                         #endif
                 }
                 .fontWeight(screen == .snapshots ? .semibold : .regular)

@@ -415,8 +415,7 @@ struct MainView: View {
                 }
             }
             #if os(macOS)
-            // AppKit moves the whole toolbar into overflow if Search takes the
-            // full detail width. Leave room for the brand and Settings' Save button.
+            // Leave room for Settings' Save button so AppKit keeps search visible in narrow windows.
             .onGeometryChange(for: CGFloat.self) { geometry in
                 min(560, max(180, (geometry.size.width / 2).rounded(.down)))
             } action: { searchWidth = $0 }
@@ -543,17 +542,25 @@ struct MainView: View {
         #endif
         #if os(macOS)
         .navigationTitle("ArchiveBox")
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                HStack(spacing: 6) {
+        // A navigation toolbar item lands in the detail column on Mac. Use the
+        // sidebar's titlebar inset so the brand stays above Add URLs as it resizes.
+        .overlay {
+            GeometryReader { geometry in
+                HStack(spacing: 5) {
                     Image("BrandLogo")
-                        .resizable().scaledToFit().frame(width: 22, height: 22)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .resizable().scaledToFit().frame(width: 18, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
                         .accessibilityHidden(true)
-                    Text("ArchiveBox").font(.headline)
+                    Text("ArchiveBox")
+                        .font(.callout.weight(.semibold))
+                        .accessibilityIdentifier("sidebar.title")
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 16)
+                .frame(height: geometry.safeAreaInsets.top)
+                .offset(y: -geometry.safeAreaInsets.top)
             }
-            .sharedBackgroundVisibility(.hidden)
+            .allowsHitTesting(false)
         }
         .toolbar(removing: .sidebarToggle)
         #endif

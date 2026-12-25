@@ -97,31 +97,18 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         let homeProgress = app.buttons["sidebar.openActivity"]
         let homeSearch = app.buttons["sidebar.search"]
         let homeAdd = app.buttons["sidebar.add"]
-        // Activity can arrive before the server finishes its real collection total.
-        // Require both visible values so a cold sample cannot become the gallery image.
-        func homeReady() -> Bool {
-            guard homeHeader.exists, homeProgress.exists, homeSearch.exists, homeAdd.exists else { return false }
-            return homeHeader.isHittable && homeProgress.isHittable && homeProgress.label.contains("active crawls")
-                && homeProgress.label.contains("snapshots ·") && homeSearch.isHittable && homeAdd.isHittable
-        }
-        showSidebar(app) {
-            // The system can start presenting Passwords after Back reveals Home.
-            // Check for it in the same wait as the usable controls and collection totals.
-            let deadline = ProcessInfo.processInfo.systemUptime + 20
-            // Cached totals can make Home ready while Passwords is still presenting.
-            // Use the same credential-exit check as the other sidebar paths.
-            self.declinePasswordPrompt(waitForPresentation: true)
-            var ready = false
-            repeat {
-                let transition = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                    self.savePasswordPromptIsVisible(in: app) || homeReady()
-                }, object: nil)
-                guard XCTWaiter.wait(for: [transition], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)) == .completed else { break }
-                self.declinePasswordPrompt()
-                ready = homeReady()
-            } while !ready && ProcessInfo.processInfo.systemUptime < deadline
-            XCTAssertTrue(ready, "Connected Home must show live activity, collection size, Search and Add")
-        }
+        // Passwords suspends sidebar polling. Finish the normal Back and
+        // dismissal sequence before checking Home's first live sample.
+        showSidebar(app)
+        let homeReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard homeProgress.exists else { return false }
+            let activity = homeProgress.label
+            return activity.contains("active crawls") && activity.contains("snapshots ·")
+                && homeHeader.exists && homeSearch.exists && homeAdd.exists
+                && homeHeader.isHittable && homeProgress.isHittable && homeSearch.isHittable && homeAdd.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [homeReady], timeout: 20), .completed,
+                       "Connected Home must show live activity, collection size, Search and Add")
         XCTAssertLessThan(homeHeader.frame.midY, homeProgress.frame.minY)
         XCTAssertLessThan(homeProgress.frame.maxY, app.buttons["sidebar.crawls"].frame.midY)
         XCTAssertGreaterThan(homeSearch.frame.midY, app.frame.minY + app.frame.height * 0.75)
@@ -636,7 +623,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         return webBack.exists ? webBack : app.buttons["navigation.sidebar"]
     }
 
-    private func showSidebar(_ app: XCUIApplication, confirmHomeReady: (() -> Void)? = nil) {
+    private func showSidebar(_ app: XCUIApplication) {
         #if os(iOS)
         declinePasswordPrompt()
         let sidebar = app.collectionViews["sidebar"]
@@ -653,7 +640,6 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let back = embedded.exists ? embedded : app.navigationBars.buttons.firstMatch
             XCTAssertTrue(back.exists, app.debugDescription)
             press(back)
-            if let confirmHomeReady { confirmHomeReady(); return }
             // The sidebar can become hittable before Passwords finishes
             // presenting. Only this credential-view exit can trigger it;
             // settle that optional presentation before tapping a sidebar row.
@@ -673,8 +659,6 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 if sidebarVisible() { return }
             } while ProcessInfo.processInfo.systemUptime < deadline
             XCTFail("Returning from Settings must reveal the sidebar")
-        } else {
-            confirmHomeReady?()
         }
         #endif
     }

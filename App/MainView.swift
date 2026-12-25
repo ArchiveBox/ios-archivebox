@@ -737,6 +737,7 @@ struct MainView: View {
     private static let maroon = Color(red: 0.40, green: 0.08, blue: 0.13)
     private static let manila = Color(red: 0.96, green: 0.81, blue: 0.53)
     private static let cream = Color(red: 1, green: 0.97, blue: 0.88)
+    private static let powderBlue = Color(red: 0.71, green: 0.85, blue: 0.99)
     private static let controlShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
 
     @ViewBuilder private func sidebarRowBackground(_ screen: Screen) -> some View {
@@ -999,7 +1000,7 @@ struct MainView: View {
                 } icon: {
                     Image(systemName: cancelling ? "xmark" : screen.info.icon)
                         #if os(macOS)
-                        .foregroundStyle(selection == screen || colorScheme == .dark ? Self.manila : Self.maroon)
+                        .foregroundStyle(selection == screen ? Self.powderBlue : (colorScheme == .dark ? Self.manila : Self.maroon))
                         #endif
                 }
                 #if os(macOS)

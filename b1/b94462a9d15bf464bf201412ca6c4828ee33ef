@@ -1,0 +1,23 @@
+.github/workflows/app-store-listings.yml
+  s_e2d50333f2035e::t_24a88f87353850 27-38
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_e2d50333f2035e::t_80dde94285da2d 1116-1118
+scripts/prepare-safari.mjs
+  s_e2d50333f2035e::t_acbc8e6cb6c7cf 10-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b1b94462a9d15bf464bf201412ca6c4828ee33ef",
+  "prompts": {},
+  "sessions": {
+    "s_e2d50333f2035e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa5f-a825-7901-ab03-c0c6e23a2677",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

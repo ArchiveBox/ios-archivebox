@@ -130,11 +130,6 @@ YAML
     destination="platform=iOS Simulator,id=$device_id"
     if [[ "$platform" == iphone && -n "${ARCHIVEBOX_IPHONE_APP:-}" ]]; then
       test -d "$ARCHIVEBOX_IPHONE_APP"
-      if [[ "$mode" == gallery ]]; then
-        # On a fresh device Safari's web and accessibility processes both
-        # start cold. Let them load the real login page during compilation.
-        xcrun simctl openurl "$device_id" "${ARCHIVEBOX_TEST_SERVER:?}/admin/login/"
-      fi
       cp ScreenshotTests/project.yml ScreenshotTests/ArchiveBoxScreenshotTests.swift "$output/"
       xcodegen generate --spec "$output/project.yml"
       project="$output/ArchiveBoxScreenshots.xcodeproj"
@@ -150,6 +145,9 @@ YAML
       runs=("$output"/DerivedData/Build/Products/"${scheme}"_*.xctestrun)
       [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]
       if [[ "$mode" == gallery ]]; then
+        # Avoid competing with the Swift compiler while Safari establishes
+        # its first loopback connection on the freshly booted simulator.
+        xcrun simctl openurl "$device_id" "${ARCHIVEBOX_TEST_SERVER:?}/admin/login/"
         plutil -insert "$scheme.EnvironmentVariables.ARCHIVEBOX_SIMULATOR_UDID" -string "$device_id" "${runs[0]}"
       fi
       plutil -remove "$scheme.UseUITargetAppProvidedByTests" "${runs[0]}"

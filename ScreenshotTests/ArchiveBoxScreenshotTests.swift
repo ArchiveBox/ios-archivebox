@@ -73,6 +73,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
             let login = try XCTUnwrap(URL(string: server)).appending(path: "admin/login/")
             safari.open(login)
         }
+        dismissSafariTip(safari)
         // assertPage enforces an authenticated document. Here we expect
         // the signed-out form, including its password field.
         let prompt = safari.webViews.descendants(matching: .any).matching(
@@ -1099,6 +1100,17 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         capture("safari-extension", app: browser)
     }
 
+    private func dismissSafariTip(_ safari: XCUIApplication) {
+        // On first launch Safari points a tip at More. The button is
+        // already in the accessibility tree but the tip intercepts taps.
+        let closeTip = safari.buttons.matching(NSPredicate(
+            format: "identifier == 'xmark.circle.fill' AND label == 'Close'")).firstMatch
+        if closeTip.exists {
+            press(closeTip)
+            XCTAssertTrue(closeTip.waitForNonExistence(timeout: 5))
+        }
+    }
+
     private func captureShareScreens() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
@@ -1112,14 +1124,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.
         let share = safari.toolbars.buttons["Share"].firstMatch
         if !share.exists {
-            // On first launch Safari points a tip at More. The button is
-            // already in the accessibility tree but the tip intercepts taps.
-            let closeTip = safari.buttons.matching(NSPredicate(
-                format: "identifier == 'xmark.circle.fill' AND label == 'Close'")).firstMatch
-            if closeTip.exists {
-                press(closeTip)
-                XCTAssertTrue(closeTip.waitForNonExistence(timeout: 5))
-            }
+            dismissSafariTip(safari)
             press(safari.buttons["MoreMenuButton"])
         }
         let nativeShare = share.exists ? share : safari.buttons["ShareButton"]

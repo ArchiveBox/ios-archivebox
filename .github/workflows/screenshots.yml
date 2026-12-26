@@ -207,6 +207,14 @@ jobs:
           # Keep this device running. Rebooting it during XCTest makes iOS
           # startup services compete with the keyboard and WebKit again.
           xcrun simctl bootstatus "$phone" -b
+          # On three-core hosts the Simulator's push and diagnostic services
+          # repeatedly accounted for a core while WebKit stalled on loopback.
+          # Lower only their scheduling priority on this disposable device.
+          apsd=$(xcrun simctl spawn "$phone" launchctl list | awk '$3 == "com.apple.apsd" && $1 ~ /^[0-9]+$/ { print $1 }')
+          if [[ -n "$apsd" ]]; then
+            parent=$(ps -p "$apsd" -o ppid=)
+            ps -A -o pid=,ppid=,comm= | awk -v parent="$parent" '$2 == parent && /RuntimeRoot\/.*\/(apsd|diagnosticd)$/ { print $1 }' | xargs renice 15 -p
+          fi
           echo "ARCHIVEBOX_SIMULATOR_UDID=$phone" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         if: matrix.platform == 'iphone'

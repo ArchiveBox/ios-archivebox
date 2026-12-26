@@ -65,8 +65,14 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         // render ArchiveBox. Exercise WebKit before timing the app's first
         // login. Safari stays signed out and the app uses its own cookie store.
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        let login = try XCTUnwrap(URL(string: server)).appending(path: "admin/login/")
-        safari.open(login)
+        if let prepared = ProcessInfo.processInfo.environment["ARCHIVEBOX_SIMULATOR_UDID"] {
+            // Reuse the page opened by the capture script on this exact device.
+            XCTAssertEqual(prepared, ProcessInfo.processInfo.environment["SIMULATOR_UDID"])
+            safari.activate()
+        } else {
+            let login = try XCTUnwrap(URL(string: server)).appending(path: "admin/login/")
+            safari.open(login)
+        }
         // assertPage enforces an authenticated document. Here we expect
         // the signed-out form, including its password field.
         let prompt = safari.webViews.descendants(matching: .any).matching(

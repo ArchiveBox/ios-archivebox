@@ -105,7 +105,7 @@ struct SetupGuide: View {
             Text("Choose the device that will download and store your pages.")
             VStack(alignment: .leading, spacing: 8) {
                 Label("On and plugged in most of the time", systemImage: "powerplug")
-                Label(">2 GB RAM (ideally >4 GB) · >50 GB free storage", systemImage: "memorychip")
+                Label(">4 GB RAM (ideally >8 GB) · >50 GB free storage", systemImage: "memorychip")
             }
             .font(.footnote)
             .foregroundStyle(.secondary)

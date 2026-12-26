@@ -24,16 +24,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch both Safari listings from the same extension revision
-        run: |
-          set -euo pipefail
-          repo=ArchiveBox/archivebox-browser-extension
-          sha=$(git ls-remote "https://github.com/$repo.git" refs/heads/main | cut -f1)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          echo "Using $repo@$sha"
-          for file in listing.json ios-listing.json; do
-            curl --fail --silent --show-error "https://raw.githubusercontent.com/$repo/$sha/docs/safari/$file" -o "$RUNNER_TEMP/$file"
-          done
+      - id: safari
+        run: echo "revision=$(node scripts/prepare-safari.mjs --print-revision)" >> "$GITHUB_OUTPUT"
+      # Both descriptions must come from the app's pin even when another
+      # extension release advances main before this job starts.
+      - uses: actions/checkout@v4
+        with:
+          repository: ArchiveBox/archivebox-browser-extension
+          ref: ${{ steps.safari.outputs.revision }}
+          path: extension
+          sparse-checkout: docs/safari
+          persist-credentials: false
+      - run: cp extension/docs/safari/{listing,ios-listing}.json "$RUNNER_TEMP/"
       - name: Update and verify localized beta listings
         env:
           EDIT_STORE_DRAFTS: ${{ github.event_name == 'workflow_dispatch' && inputs.edit_store_drafts }}

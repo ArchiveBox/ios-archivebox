@@ -1113,12 +1113,11 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
 
     private func captureShareScreens() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        safari.launch()
+        // Safari restores focus to the login form on iOS 26. The keyboard
+        // collapses Address to a label until we navigate to the article.
+        safari.open(URL(string: "https://en.wikipedia.org/wiki/Web_archiving")!)
         let address = safari.textFields["Address"]
         XCTAssertTrue(address.waitForExistence(timeout: 10), safari.debugDescription)
-        // Open the real page as in captureSafariExtension. Leaving the address
-        // editor active keeps XCTest waiting for Safari animations on every tap.
-        safari.open(URL(string: "https://en.wikipedia.org/wiki/Web_archiving")!)
         assertPage("Web archiving", app: safari)
         // Website share buttons also appear under Safari. Target Safari's native
         // toolbar/menu so Wikipedia's own Share dialog cannot intercept the flow.

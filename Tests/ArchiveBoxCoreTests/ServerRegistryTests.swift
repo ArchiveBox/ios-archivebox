@@ -3,11 +3,17 @@ import Testing
 @testable import ArchiveBoxCore
 
 @Test func browsingSelectionDoesNotChangeSubmissionDefaults() throws {
-    let home = ServerConfiguration(server: URL(string: "https://home.example")!, token: "home-key", persona: "Personal")
+    let home = ServerConfiguration(server: ServerAddress.localAPI, token: "home-key", persona: "Personal")
     let work = ServerConfiguration(server: URL(string: "https://work.example")!, token: "work-key", persona: "Work")
     var registry = ServerRegistry()
     registry.upsert(home)
     registry.upsert(work)
+    #expect(registry.servers.map { $0.menuLabel(in: registry.servers) } == ["Localhost", work.server.absoluteString])
+    for address in ["http://127.0.0.1:5797", "http://localhost:8000", "http://[::1]:8000"] {
+        let other = ServerConfiguration(server: try #require(URL(string: address)), token: "")
+        #expect(other.displayName == "Localhost")
+        #expect(other.menuLabel(in: [home, other]) == "Localhost · \(address)")
+    }
     registry.active_server_id = work.id
     #expect(registry.default_servers == [home])
     #expect(registry.active_server == work)

@@ -13,6 +13,19 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
         self.id = id; self.name = name.isEmpty ? (server.host() ?? server.absoluteString) : name
         self.server = server; self.token = token; self.persona = persona
     }
+    // Keep the saved origin and credentials intact when presenting the
+    // same device under its loopback IP or ArchiveBox's local API name.
+    public var isLocalhost: Bool {
+        guard let host = server.host()?.lowercased() else { return false }
+        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) || host.hasSuffix(".localhost")
+    }
+    public var displayName: String { isLocalhost ? "Localhost" : (name.isEmpty ? server.host() ?? server.absoluteString : name) }
+
+    public func menuLabel(in servers: [Self]) -> String {
+        guard isLocalhost else { return server.absoluteString }
+        // Two local collections can run on separate ports. Keep their full origins distinct.
+        return servers.contains { $0.id != id && $0.isLocalhost } ? "Localhost · \(server.absoluteString)" : "Localhost"
+    }
     public var hasAPIKey: Bool { !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, name, server, token, persona }

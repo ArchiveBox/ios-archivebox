@@ -1,15 +1,19 @@
 #!/bin/bash
 # Real headful XCTest capture. Run only on a disposable macOS CI runner.
 set -euo pipefail
-platform=${1:?Usage: capture-app-screenshots.sh iphone|ipad|macos|server OUTPUT_DIRECTORY smoke|full|gallery|build}
+platform=${1:?Usage: capture-app-screenshots.sh iphone|ipad|macos|server OUTPUT_DIRECTORY smoke|full|gallery|servers|build}
 output=${2:-build/screenshots/$platform}
 mode=${3:-smoke}
 case "$mode" in
   smoke) method=testLaunchScreenshot ;;
   full) method=testAllScreens ;;
   gallery) method=testGalleryScreens ;;
+  servers)
+    [[ "$platform" == iphone || "$platform" == macos ]] || exit 2
+    : "${ARCHIVEBOX_TEST_SERVER:?}" "${ARCHIVEBOX_TEST_TOKEN:?}" "${ARCHIVEBOX_TEST_SECOND_SERVER:?}" "${ARCHIVEBOX_TEST_SECOND_TOKEN:?}"
+    method=testServerSwitcher ;;
   build) [[ "$platform" == macos ]] || exit 2; method= ;;
-  *) echo "Mode must be smoke, full, gallery, or build (macOS only)." >&2; exit 2 ;;
+  *) echo "Mode must be smoke, full, gallery, servers, or build (macOS only)." >&2; exit 2 ;;
 esac
 project=ArchiveBox.xcodeproj
 class=ArchiveBoxScreenshotTests
@@ -139,6 +143,7 @@ YAML
         -destination 'generic/platform=iOS Simulator' -derivedDataPath "$output/DerivedData" \
         "${signing[@]}" \
         ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}" \
+        ARCHIVEBOX_TEST_SECOND_SERVER="${ARCHIVEBOX_TEST_SECOND_SERVER:-}" ARCHIVEBOX_TEST_SECOND_TOKEN="${ARCHIVEBOX_TEST_SECOND_TOKEN:-}" \
         ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}" build-for-testing
       # Give XCTest the built app so it can install it directly on the
       # prepared device without rebuilding against the runner's older SDK.
@@ -189,6 +194,7 @@ else
     ARCHIVEBOX_MAC_CAPTURE="${ARCHIVEBOX_MAC_CAPTURE:-}"
     ARCHIVEBOX_SERVER_APP="${ARCHIVEBOX_SERVER_APP:-}"
     ARCHIVEBOX_TEST_SERVER="${ARCHIVEBOX_TEST_SERVER:-}"
+    ARCHIVEBOX_TEST_SECOND_SERVER="${ARCHIVEBOX_TEST_SECOND_SERVER:-}" ARCHIVEBOX_TEST_SECOND_TOKEN="${ARCHIVEBOX_TEST_SECOND_TOKEN:-}" \
     ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}")
   test_action=test
 fi

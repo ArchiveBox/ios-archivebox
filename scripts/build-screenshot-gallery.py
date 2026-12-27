@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--revision', required=True)
     parser.add_argument('--backend-revision', required=True)
     parser.add_argument('--platform', choices=list(EXPECTED), help='Validate and publish one independent capture group')
+    parser.add_argument('--servers', action='store_true', help='Stage the server switcher capture for this platform')
     parser.add_argument('--smoke', action='store_true', help='Local preview only: accept incomplete real captures; never publish this output.')
     parser.add_argument('--partial', action='store_true', help='Keep valid attachments from a failed XCTest run.')
     args = parser.parse_args()
@@ -30,10 +31,14 @@ def main():
         parser.error('--revision must be a full Git commit SHA')
     if not args.smoke and not re.fullmatch(r'[0-9a-f]{40}', args.backend_revision):
         parser.error('--backend-revision must be a full Git commit SHA')
+    if args.servers and (args.platform not in ('iphone', 'macos') or args.smoke or args.partial):
+        parser.error('--servers requires a complete iPhone or Mac capture')
     captures = []
     for platform, expected in EXPECTED.items():
         if args.platform and platform != args.platform:
             continue
+        if args.servers:
+            expected = ['servers']
         source = args.input / platform
         if args.smoke and not source.exists():
             continue
@@ -90,7 +95,7 @@ def main():
         destination = args.output / capture['path']
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(capture.pop('source'), destination)
-    manifest = dict(revision=args.revision, backend_revision=args.backend_revision, complete=not (args.smoke or args.partial), partial=args.partial and not args.smoke, platforms=[dict(id=p, label=LABELS[p]) for p in EXPECTED if any(c['platform'] == p for c in captures)], captures=captures)
+    manifest = dict(revision=args.revision, backend_revision=args.backend_revision, complete=not (args.smoke or args.partial or args.servers), partial=(args.partial or args.servers) and not args.smoke, platforms=[dict(id=p, label=LABELS[p]) for p in EXPECTED if any(c['platform'] == p for c in captures)], captures=captures)
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Validated {len(captures)} native screenshots into {args.output}')
 

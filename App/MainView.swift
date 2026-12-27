@@ -775,7 +775,7 @@ struct MainView: View {
                         guard server.id != settings.server_id else { return }
                         settings.useRememberedServer(server)
                     } label: {
-                        Label(server.server.absoluteString,
+                        Label(server.menuLabel(in: settings.quickSwitchServers),
                               systemImage: server.id == settings.server_id ? "checkmark.circle.fill" : "server.rack")
                     }
                     .accessibilityIdentifier("sidebar.switchServer.\(server.id)")
@@ -783,14 +783,12 @@ struct MainView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "server.rack")
-                    #if os(iOS)
-                    let name = settings.quickSwitchServers.first { $0.id == settings.server_id }?.name
-                    Text(name.flatMap { $0.isEmpty ? nil : $0 } ?? settings.displayedBaseURL?.host() ?? "Choose server")
+                    let current = settings.quickSwitchServers.first { $0.id == settings.server_id }
+                    Text(current?.displayName ?? settings.displayedBaseURL?.host() ?? "Choose server")
                         .lineLimit(1).truncationMode(.middle)
+                    #if os(iOS)
                     Image(systemName: "chevron.down").imageScale(.small)
                     #else
-                    Text(settings.displayedBaseURL?.host() ?? "Choose server")
-                        .lineLimit(1).truncationMode(.middle)
                     Spacer()
                     #endif
                 }

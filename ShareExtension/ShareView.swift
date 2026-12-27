@@ -195,7 +195,7 @@ struct ShareView: View {
 
     private var serverPicker: some View {
         let model = share.current
-        let label = model.configuration.map { "Server: \($0.server.absoluteString)" } ?? "Choose server"
+        let label = model.configuration.map { "Server: \($0.menuLabel(in: share.servers))" } ?? "Choose server"
         // Keep the port visible on narrow menus. Include the scheme when it
         // distinguishes HTTP and HTTPS connections.
         let showScheme = Set(share.servers.map { $0.server.scheme }).count > 1
@@ -207,10 +207,10 @@ struct ShareView: View {
                         catch { share.current.optionsError = error.localizedDescription }
                     }
                 } label: {
-                    Label(showScheme ? server.server.absoluteString : server.server.formatted(.url.scheme(.never).host(.always).port(.always)),
+                    Label(server.isLocalhost || showScheme ? server.menuLabel(in: share.servers) : server.server.formatted(.url.scheme(.never).host(.always).port(.always)),
                           systemImage: server.id == model.configuration?.id ? "checkmark.circle.fill" : "server.rack")
                 }
-                .accessibilityLabel(server.server.absoluteString)
+                .accessibilityLabel(server.menuLabel(in: share.servers))
             }
         } label: {
             HStack(spacing: 6) {

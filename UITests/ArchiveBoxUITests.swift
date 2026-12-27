@@ -28,7 +28,7 @@ final class LocalServerUITests: XCTestCase {
         }
         let saved = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.server.'"))
         XCTAssertEqual(saved.count, 1)
-        XCTAssertTrue(saved.firstMatch.label.hasPrefix("http://127.0.0.1:"))
+        XCTAssertTrue(saved.firstMatch.label.hasPrefix("Localhost · http://127.0.0.1:"))
         let save = app.buttons["saveConnection"]
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 20))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -287,14 +287,24 @@ final class ArchiveBoxUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20))
         }
 
+        // The test servers can both run on this simulator's host, on distinct ports.
+        func isLocal(_ address: String) -> Bool {
+            let host = URL(string: address)?.host() ?? ""
+            return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) || host.hasSuffix(".localhost")
+        }
+        func menuLabel(_ address: String) -> String {
+            guard isLocal(address) else { return address }
+            return isLocal(first) && isLocal(second) ? "Localhost · \(address)" : "Localhost"
+        }
+        let firstLabel = menuLabel(first), secondLabel = menuLabel(second)
         let safari = shareFromSafari(try XCTUnwrap(URL(string: "https://archivebox.io/")))
         let picker = safari.buttons["shareServer"]
         XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30))
-        XCTAssertEqual(picker.label, "Server: \(second)")
+        XCTAssertEqual(picker.label, "Server: \(secondLabel)")
         picker.tap()
         attach("Share servers", app: safari)
-        safari.buttons[first].tap()
-        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(first)", timeout: 15))
+        safari.buttons[firstLabel].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(firstLabel)", timeout: 15))
         XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         safari.buttons["sharePersona"].tap()
         XCTAssertTrue(safari.buttons["AppleAcceptance"].exists)
@@ -305,12 +315,12 @@ final class ArchiveBoxUITests: XCTestCase {
         attach("Selected share server", app: safari)
         // Returning to a saved copy restores its own tags and receipt.
         picker.tap()
-        safari.buttons[second].tap()
-        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(second)", timeout: 5))
+        safari.buttons[secondLabel].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(secondLabel)", timeout: 5))
         XCTAssertFalse(safari.buttons["Remove tag archivebox"].exists)
         picker.tap()
-        safari.buttons[first].tap()
-        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(first)", timeout: 5))
+        safari.buttons[firstLabel].tap()
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(firstLabel)", timeout: 5))
         XCTAssertTrue(safari.buttons["Remove tag archivebox"].exists)
         safari.buttons["Done"].tap()
 
@@ -320,7 +330,7 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20))
         let next = shareFromSafari(try XCTUnwrap(URL(string: "https://news.ycombinator.com/")))
         XCTAssertTrue(next.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30))
-        XCTAssertEqual(next.buttons["shareServer"].label, "Server: \(first)")
+        XCTAssertEqual(next.buttons["shareServer"].label, "Server: \(firstLabel)")
         XCTAssertTrue(next.buttons["Add suggested tag archivebox"].exists)
         next.buttons["Done"].tap()
     }
@@ -1242,7 +1252,7 @@ final class NetworkSetupUITests: XCTestCase {
         let guide = app.buttons["network.guide"]
         for _ in 0..<5 where !guide.isHittable { app.swipeDown() }
         guide.tap()
-        XCTAssertTrue(app.staticTexts["Your archive, within reach"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Network access"].waitForExistence(timeout: 5))
         capture("Tailscale client guide", app)
         let setup = app.buttons["network.serverSteps"]
         for _ in 0..<6 where !setup.isHittable { app.swipeUp() }

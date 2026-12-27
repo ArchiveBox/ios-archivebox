@@ -228,7 +228,6 @@ import UIKit
     private var server: URL?
     private var token: String?
     private var baseURL: URL?
-    private var clearingSession: Task<Void, Never>?
     var hasCredentials: Bool { server != nil && token != nil }
     var onWebLogin: ((WKWebView) -> Void)?
     var onWebBack: (() -> Void)?
@@ -240,27 +239,20 @@ import UIKit
     func configure(server: URL?, baseURL: URL?, token: String?) {
         guard self.server != server || self.token != token || self.baseURL != baseURL else { return }
         let changedServer = self.server != server
+        let retireStore = (changedServer && self.server != nil) || (self.token != nil && self.token != token)
         // A cached page belongs to the server it was created for. Changing its
         // routing boundary would send its old navigations to the external browser.
-        for key in pages.keys.filter({ changedServer || pages[$0]?.routing.baseURL != baseURL }) {
+        for key in pages.keys.filter({ changedServer || retireStore || pages[$0]?.routing.baseURL != baseURL }) {
             pages.removeValue(forKey: key)?.disconnect()
         }
         self.server = server; self.token = token
         self.baseURL = baseURL
-        if changedServer || server == nil || token == nil {
-            for page in pages.values { page.disconnect() }
-            let previous = clearingSession
-            clearingSession = Task {
-                await previous?.value
-                await authentication.clear()
-            }
-            if server == nil || token == nil { return }
-        }
+        if retireStore { authentication.resetForServerChange() }
+        guard server != nil, token != nil else { return }
         for page in pages.values { page.reconnect() }
     }
 
     func authenticate(force: Bool = false) async throws {
-        await clearingSession?.value
         try Task.checkCancellation()
         guard let server, let token else { return }
         try await authentication.authenticate(server: server, token: token, force: force)

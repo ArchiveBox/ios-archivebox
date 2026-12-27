@@ -34,6 +34,8 @@ final class SettingsModel {
             #if os(macOS)
             connectionMode = [ServerAddress.localAPI, ServerAddress.localServer].contains(saved.server) ? .local : .remote
             UserDefaults.standard.set(connectionMode.rawValue, forKey: "connectionMode")
+            #else
+            showLocalServer = LocalServer.installed && saved.server.absoluteString == LocalServer.address
             #endif
             server_id = saved.id
             serverText = saved.server.absoluteString
@@ -673,7 +675,7 @@ struct SettingsView: View {
                 if #available(iOS 27, *) { LocalServerSection(model: model) }
                 #endif
 
-                if showServerOptions && (showRemoteFields || !model.rememberedServers.isEmpty) {
+                if showRemoteFields || !model.rememberedServers.isEmpty {
                     Section {
                         nearbyServers
                     }
@@ -705,14 +707,14 @@ struct SettingsView: View {
                         }
                         if let error = model.serverError { Text(error).foregroundStyle(.red) }
                     } header: { Text("Server") } footer: {
-                        Text("Paste the web address of your ArchiveBox server, not archivebox.io. The connection is checked automatically. Requires ArchiveBox 0.9 or later. Use http:// if your server doesn’t use HTTPS.")
+                        Text("Copy the address from Network access on the device that stores your archive. ArchiveBox checks it automatically.")
                     }
                 }
                 if showAPIKey {
                     Section {
                         apiKeyFields
                     } header: { Text("API key") } footer: {
-                        Text("Choose Get Key and sign in to your server. Your API key is configured automatically after login. You can also paste a key here.")
+                        Text("Choose Get Key and sign in so this device can save pages to your archive.")
                     }
                 }
 
@@ -727,7 +729,7 @@ struct SettingsView: View {
                     Section {
                         Button("Setup guide & server options", systemImage: "book") { model.showsSetupGuide = true }
                             .accessibilityIdentifier("setup.reopen")
-                        Button("Find a server", systemImage: "network") { discovery = true }
+                        Button("Find ArchiveBox servers", systemImage: "network") { discovery = true }
                             .accessibilityIdentifier("network.discover")
                         Button("Tailscale & network guide", systemImage: "network.badge.shield.half.filled") { networkGuide = true }
                             .accessibilityIdentifier("network.guide")
@@ -927,7 +929,7 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Label {
-                                Text(saved.server.absoluteString)
+                                Text(saved.isLocalhost ? "Localhost · \(saved.server.absoluteString)" : saved.server.absoluteString)
                                     .font(.subheadline.monospaced()).lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } icon: { Image(systemName: "clock.arrow.circlepath") }
@@ -982,7 +984,7 @@ struct SettingsView: View {
                 }
                 .frame(height: min(CGFloat(discovered.count) * 62, 186))
             }
-            Text("Choose a server, or enter its address below.")
+            Text(showRemoteFields ? "Choose the device that stores your archive, or enter its address below." : "Choose an archive to open it on this device.")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4)
     }

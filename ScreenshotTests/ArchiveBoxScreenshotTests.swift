@@ -41,6 +41,82 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(app.textFields["serverURL"].isHittable, app.debugDescription)
         capture("connection-settings", app: app)
     }
+    private func connect(_ app: XCUIApplication, server: String, token: String, first: Bool) {
+        let field = app.textFields["serverURL"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if first { capture("connection-disconnected", app: app) }
+        replace(field, with: server)
+        #if os(iOS)
+        // Nearby servers can fill the visible form above the keyboard. Use the
+        // form's keyboard action instead of dragging through the discovery list.
+        press(app.buttons["connection.keyboardDone"])
+        #endif
+        waitForConnectionFormReady(app)
+        enterAPIKey(token, after: field, in: app)
+        XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20), app.debugDescription)
+        press(app.buttons["saveConnection"])
+        XCTAssertTrue(app.staticTexts["Testing connection…"].waitForNonExistence(timeout: 20), app.debugDescription)
+    }
+
+    func testServerSwitcher() throws {
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        let local = try XCTUnwrap(env["ARCHIVEBOX_TEST_SERVER"])
+        let remote = try XCTUnwrap(env["ARCHIVEBOX_TEST_SECOND_SERVER"])
+        let remoteHost = try XCTUnwrap(URL(string: remote)?.host())
+        XCTAssertNotEqual(local, remote)
+        let app = application
+        app.launch()
+        let skip = app.buttons["setup.skip"]
+        if skip.waitForExistence(timeout: 3) { press(skip) }
+        for (address, token) in [(local, try XCTUnwrap(env["ARCHIVEBOX_TEST_TOKEN"])),
+                                 (remote, try XCTUnwrap(env["ARCHIVEBOX_TEST_SECOND_TOKEN"]))] {
+            #if os(iOS)
+            // Pair through the same link that a server's QR code opens.
+            var link = URLComponents(string: "archivebox://connect")!
+            link.queryItems = [URLQueryItem(name: "server", value: address), URLQueryItem(name: "api_key", value: token)]
+            app.open(try XCTUnwrap(link.url))
+            if address == remote {
+                let confirm = app.buttons["Use this server"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+                press(confirm)
+            }
+            XCTAssertTrue(app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "serverURL", address)).firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["saveConnection"].wait(for: \.isEnabled, toEqual: true, timeout: 20), app.debugDescription)
+            #else
+            connect(app, server: address, token: token, first: false)
+            #endif
+        }
+        // Save requires both verified API credentials and a working browser session.
+        // Its toolbar button remains visible even when the second row moves the key below the fold.
+        let picker = app.descendants(matching: .any)["sidebar.serverSwitcher"]
+        showSidebar(app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), app.debugDescription)
+        press(picker)
+        #if os(macOS)
+        let choices = app.menuItems
+        #else
+        let choices = app.buttons
+        #endif
+        XCTAssertTrue(choices["Localhost"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(choices[remote].exists)
+        capture("servers", app: app)
+        press(choices["Localhost"])
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Localhost", timeout: 10))
+        // Reopening the app must restore the active server without forgetting the other one.
+        app.terminate()
+        app.launch()
+        showSidebar(app)
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Localhost", timeout: 10))
+        press(picker)
+        XCTAssertTrue(choices[remote].waitForExistence(timeout: 5))
+        press(choices[remote])
+        XCTAssertTrue(picker.wait(for: \.label, toEqual: remoteHost, timeout: 10))
+        openScreen("settings", app: app)
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "serverURL", remote)).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["saveConnection"].wait(for: \.isEnabled, toEqual: true, timeout: 20), app.debugDescription)
+    }
+
     /// Product tour using the shipping onboarding, saved connection and real backend.
     /// The exhaustive testAllScreens remains available separately.
     func testGalleryScreens() throws {
@@ -101,20 +177,7 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["setup.connect"].waitForExistence(timeout: 5), app.debugDescription)
         capture("setup-docker", app: app)
         press(app.buttons["setup.connect"])
-        let field = app.textFields["serverURL"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        capture("connection-disconnected", app: app)
-        replace(field, with: server)
-        #if os(iOS)
-        // Nearby servers can fill the visible form above the keyboard. Use the
-        // form's keyboard action instead of dragging through the discovery list.
-        press(app.buttons["connection.keyboardDone"])
-        #endif
-        waitForConnectionFormReady(app)
-        enterAPIKey(token, after: field, in: app)
-        XCTAssertTrue(app.staticTexts["API key verified."].waitForExistence(timeout: 20), app.debugDescription)
-        press(app.buttons["saveConnection"])
-        XCTAssertTrue(app.staticTexts["Testing connection…"].waitForNonExistence(timeout: 20), app.debugDescription)
+        connect(app, server: server, token: token, first: true)
         capture("connection-connected", app: app)
         #if os(iOS)
         let homeHeader = app.staticTexts["ArchiveBox"].firstMatch

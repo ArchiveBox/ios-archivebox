@@ -4,7 +4,7 @@ import WebKit
 /// Every embedded page in an app shares this store. Only the API key is durable;
 /// browser credentials are issued by Django and remain in memory.
 @MainActor public final class BrowserAuthentication {
-    public let dataStore = WKWebsiteDataStore.nonPersistent()
+    public private(set) var dataStore = WKWebsiteDataStore.nonPersistent()
     private let client = ArchiveBoxClient()
     private struct Credentials: Equatable { let server: URL; let token: String }
     private var credentials: Credentials?
@@ -60,12 +60,13 @@ import WebKit
         if !force, credentials == configuration,
            let session, session.cookie.expires > Date().timeIntervalSince1970 + 60 { return }
         if credentials == configuration, let pending { try await pending.value; return }
-        let changed = credentials != configuration
+        let changed = credentials != nil && credentials != configuration
         pending?.cancel()
         credentials = configuration
         let generation = UUID()
         self.generation = generation
-        let task = Task { @MainActor in
+        // A server change can retire this store while WebKit is still setting a cookie.
+        let task = Task { @MainActor [dataStore] in
             var phase = "clear-previous-web-data"
             do {
                 if changed {
@@ -96,6 +97,8 @@ import WebKit
                 }
                 phase = "store-session-cookie"
                 await dataStore.httpCookieStore.setCookie(cookie)
+                try Task.checkCancellation()
+                guard self.generation == generation else { throw CancellationError() }
                 session = login
                 NSLog("ArchiveBox browser authentication completed phase=%@", phase)
             } catch {
@@ -125,9 +128,17 @@ import WebKit
         return try await client.sidebarProgress(server: origin, cookie: "\(session.cookie.name)=\(session.cookie.value)")
     }
 
-    public func clear() async {
+    // Disconnect the old pages first. A queued clear can otherwise cancel the
+    // next server's sign-in after its key has already been accepted by Django.
+    public func resetForServerChange() {
         generation = UUID()
         pending?.cancel(); pending = nil; credentials = nil; session = nil
-        await dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        dataStore = .nonPersistent()
+    }
+
+    public func clear() async {
+        let previous = dataStore
+        resetForServerChange()
+        await previous.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 }

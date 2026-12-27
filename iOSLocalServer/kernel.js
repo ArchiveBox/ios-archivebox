@@ -242,7 +242,9 @@ async function boot(options) {
     storage.restore = null;
     attach();
     const seed = crypto.getRandomValues(new Uint8Array(32)).toHex();
-    await process.write(seed + ' ' + options.origin + ' ' + encoded + '\n');
+    // The VM only sees loopback. Pass the device’s own addresses separately
+    // so Django can validate Host and generate links for the device in use.
+    await process.write(seed + ' ' + options.origin + ' ' + (options.hosts || []).join(',') + ' ' + encoded + '\n');
     let token = '';
     process.ended.then(() => fail('ArchiveBox exited.'));
     // First-run migrations run before Django can accept connections.

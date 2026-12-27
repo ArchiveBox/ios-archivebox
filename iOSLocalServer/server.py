@@ -111,7 +111,7 @@ def personalize():
     # The privileged helper is already waiting at the snapshot point.
     # Only the entropy and disk selection cross its pipe, never credentials.
     with subprocess.Popen(["sudo", "-n", "/venv/bin/python", __file__, "--mount"], stdin=subprocess.PIPE) as helper:
-        seed, origin, password = sys.stdin.readline().rstrip("\n").split(" ", 2)
+        seed, origin, addresses, password = sys.stdin.readline().rstrip("\n").split(" ", 3)
         helper.communicate(bytes.fromhex(seed) + bytes([bool(password)]))
         if helper.returncode:
             raise RuntimeError("Failed to open collection")
@@ -136,11 +136,16 @@ def personalize():
     user_logged_in.connect(refresh_collection)
     settings.SESSION_COOKIE_NAME = f"archivebox_sessionid_{CONSTANTS.COLLECTION_ID}"
     settings.CSRF_COOKIE_NAME = f"archivebox_csrftoken_{CONSTANTS.COLLECTION_ID}"
-    # The build has no listener. Replace the host-only URL inferred from
-    # ALLOWED_HOSTS before browser_session constructs the admin URL.
-    os.environ["BASE_URL"] = origin
-    os.environ["CSRF_TRUSTED_ORIGINS"] = origin
-    settings.CSRF_TRUSTED_ORIGINS = [origin]
+    # A pinned loopback URL would send a second device back to itself.
+    # Only the native app can open listeners. Keep Django’s host allowlist
+    # exact and let same-origin CSRF checks run for each distinct address.
+    from ipaddress import IPv4Address
+    hosts = [str(IPv4Address(ip)) for ip in addresses.split(",") if ip]
+    settings.ALLOWED_HOSTS = ["127.0.0.1", *hosts]
+    os.environ["ALLOWED_HOSTS"] = ",".join(settings.ALLOWED_HOSTS)
+    os.environ["BASE_URL"] = "" if hosts else origin
+    os.environ["CSRF_TRUSTED_ORIGINS"] = "" if hosts else origin
+    settings.CSRF_TRUSTED_ORIGINS = [] if hosts else [origin]
     print("ARCHIVEBOX_STARTUP Loading settings…")
     config = get_config(include_machine=False)
     if password:

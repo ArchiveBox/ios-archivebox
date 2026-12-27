@@ -153,7 +153,7 @@ Settings links to the bundled image on Docker Hub and displays its version, buil
 date, and bundled Linux kernel version. These values come from the actual packaged
 OCI archive and kernel, so they do not change when the remote `latest` tag moves.
 
-**Check for Updates** uses Sparkle 2.10.0. When a release is found, the button becomes
+**Check for Updates** uses Sparkle 2.11.1. When a release is found, the button becomes
 **Install Newer Version v…**, opening Sparkle's standard download/install dialog.
 The update replaces the whole signed app, including its image, runtime and kernel.
 There are no background update checks or independent image downloads. After relaunch,

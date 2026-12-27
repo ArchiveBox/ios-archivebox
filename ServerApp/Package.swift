@@ -3,7 +3,7 @@ import PackageDescription
 let package = Package(
     name: "ArchiveBoxServer",
     platforms: [.macOS(.v26)],
-    dependencies: [.package(path: ".."), .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"), .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.1")],
+    dependencies: [.package(path: ".."), .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1"), .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6")],
     targets: [.executableTarget(name: "ArchiveBoxServer", dependencies: [.product(name: "ArchiveBoxCore", package: "ios-archivebox"), .product(name: "SwiftTerm", package: "SwiftTerm"), .product(name: "Sparkle", package: "Sparkle")], path: "Sources")],
     swiftLanguageModes: [.v6]
 )

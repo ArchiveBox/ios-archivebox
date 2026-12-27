@@ -23,21 +23,25 @@ import tempfile
 
 ARTIFACT_NAMES = ("site-screenshots-iphone", "site-screenshots-macos", "site-screenshots-server")
 
+# Newer runs can end between screens. Fill each missing screenshot from
+# the next validated run, retaining that image's own revision and checksum.
 groups = {}
+complete = set()
+seen = set()
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     repo = "ArchiveBox/ios-archivebox"
     if os.environ.get("GH_TOKEN"):
-        for run in artifacts.runs(repo, "screenshots.yml", "main", successful=False, artifact_names=ARTIFACT_NAMES):
+        for run in artifacts.runs(repo, "screenshots.yml", "main", successful=False, artifact_names=ARTIFACT_NAMES, latest_per_artifact=False):
             for name in sorted(artifacts.names(repo, run)):
                 platform = name.removeprefix("site-screenshots-")
-                if platform not in ("iphone", "macos", "server") or platform in groups:
+                if platform not in ("iphone", "macos", "server") or platform in complete:
                     continue
-                destination = root / platform
+                destination = root / str(run["id"]) / platform
                 artifacts.download(repo, run, name, destination)
                 manifest = json.loads((destination / "manifest.json").read_text())
                 if (
-                    manifest.get("complete") is not True
+                    (manifest.get("complete") is not True and manifest.get("partial") is not True)
                     or manifest["revision"] != run["head_sha"]
                 ):
                     raise ValueError("Native capture artifact has invalid provenance")
@@ -47,15 +51,17 @@ with tempfile.TemporaryDirectory() as temporary:
                     raise ValueError(
                         "Native capture artifact has the wrong device group"
                     )
-                groups[platform] = (manifest, destination)
-            if len(groups) == 3:
+                groups.setdefault(platform, []).append((manifest, destination))
+                if manifest.get("complete") is True:
+                    complete.add(platform)
+            if len(complete) == 3:
                 break
     # Retain published groups if their Actions artifacts have expired.
     base = "https://app.archivebox.io/screenshots/"
     try:
         published = (
             json.loads(artifacts.fetch(base, "manifest.json"))
-            if len(groups) < 3
+            if len(complete) < 3
             else None
         )
     except HTTPError as error:
@@ -69,7 +75,7 @@ with tempfile.TemporaryDirectory() as temporary:
             )
         for platform in ("iphone", "macos", "server"):
             captures = [c for c in published["captures"] if c["platform"] == platform]
-            if platform in groups or not captures:
+            if platform in complete or not captures:
                 continue
             destination = root / platform
             for capture in captures:
@@ -77,11 +83,15 @@ with tempfile.TemporaryDirectory() as temporary:
                 target = destination / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(artifacts.fetch(base, str(relative)))
-            groups[platform] = (dict(published, captures=captures), destination)
+            groups.setdefault(platform, []).append((dict(published, captures=captures), destination))
     captures = []
-    for manifest, source in groups.values():
+    for manifest, source in (item for history in groups.values() for item in history):
         for capture in manifest["captures"]:
             relative = artifacts.relative_path(capture["path"])
+            key = (capture["platform"], capture["id"])
+            if key in seen:
+                continue
+            seen.add(key)
             image = source / relative
             if (
                 capture.get("sha256")

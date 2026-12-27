@@ -4,6 +4,7 @@ import Synchronization
 #endif
 #if os(iOS)
 import UIKit
+import Vision
 #endif
 
 /// Captures the shipping app through the real system UI test runner.
@@ -227,18 +228,27 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
                 press(app.buttons["Hide Sidebar"])
                 XCTAssertTrue(app.buttons["Show Sidebar"].waitForExistence(timeout: 5))
                 assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app, screen: "snapshot-detail")
-                #else
-                assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app)
-                #endif
                 // The URL is in the parent header and appears before the saved
                 // document loads. Require actual article text, not that header,
                 // so an unfinished WebView cannot become a gallery screenshot.
                 assertPage("The Voyager spacecraft are identical twins", app: app)
-                #if os(iOS)
+                capture("snapshot-detail", app: app)
+                #else
+                assertPage("science.nasa.gov/mission/voyager/spacecraft", app: app)
                 XCTAssertTrue(app.descendants(matching: .any)["webview.loadingProgress"].firstMatch.waitForNonExistence(timeout: 30),
                               "The saved page must finish loading before capture")
+                // WebKit can render the cross-origin replay without exposing
+                // the iframe text to XCTest. Check the actual pixels being saved.
+                let screen = XCUIScreen.main.screenshot()
+                let request = VNRecognizeTextRequest()
+                try VNImageRequestHandler(data: screen.pngRepresentation).perform([request])
+                let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                XCTAssertTrue(text.contains("The Voyager spacecraft are identical twins"), text)
+                let attachment = XCTAttachment(screenshot: screen)
+                attachment.name = "snapshot-detail"
+                attachment.lifetime = .keepAlways
+                add(attachment)
                 #endif
-                capture("snapshot-detail", app: app)
                 #if os(macOS)
                 // The collapsed toolbar can report its button as unhittable
                 // under the tooltip. Use View > Show Sidebar via SidebarCommands.

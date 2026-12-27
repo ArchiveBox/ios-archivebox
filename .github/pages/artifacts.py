@@ -20,7 +20,7 @@ def trusted(run, repo, workflow, branch, successful=True):
     )
 
 
-def runs(repo, workflow, branch, successful=True, artifact_names=("site-screenshots",)):
+def runs(repo, workflow, branch, successful=True, artifact_names=("site-screenshots",), latest_per_artifact=True):
     # Ask for capture artifacts directly instead of checking every historical
     # workflow run (most app runs never produce a complete screenshot set).
     # Artifact creation time also includes fresh captures from old rerun jobs.
@@ -61,7 +61,7 @@ def runs(repo, workflow, branch, successful=True, artifact_names=("site-screensh
             # recovered by the published-site fallback, not by scanning older
             # runs which cannot supply them.
             found.update(names(repo, run))
-            if available <= found:
+            if latest_per_artifact and available <= found:
                 return
 
 

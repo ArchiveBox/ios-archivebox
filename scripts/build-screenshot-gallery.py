@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--backend-revision', required=True)
     parser.add_argument('--platform', choices=list(EXPECTED), help='Validate and publish one independent capture group')
     parser.add_argument('--smoke', action='store_true', help='Local preview only: accept incomplete real captures; never publish this output.')
+    parser.add_argument('--partial', action='store_true', help='Keep valid attachments from a failed XCTest run.')
     args = parser.parse_args()
     if not re.fullmatch(r'[0-9a-f]{40}', args.revision):
         parser.error('--revision must be a full Git commit SHA')
@@ -53,8 +54,11 @@ def main():
                 if not matches:
                     continue
                 screen = matches[0]
-                if screen in found or attachment.get('isAssociatedWithFailure'):
-                    raise ValueError(f'{platform}: duplicate or failed capture {screen}')
+                if attachment.get('isAssociatedWithFailure'):
+                    print(f'{platform}: excluding failed capture {screen}')
+                    continue
+                if screen in found:
+                    raise ValueError(f'{platform}: duplicate capture {screen}')
                 filename = attachment['exportedFileName']
                 if Path(filename).name != filename:
                     raise ValueError('Attachment paths must be filenames')
@@ -70,7 +74,11 @@ def main():
                 found[screen] = dict(id=screen, revision=args.revision, backend_revision=args.backend_revision, product="server" if platform == "server" else "client", platform=platform, platform_label=LABELS[platform], title=screen.replace('-', ' ').title(), width=width, height=height, sha256=hashlib.sha256(image.read_bytes()).hexdigest(), captured_at=timestamp, device=attachment['deviceName'], path=f'images/{platform}/{screen}.png', source=image)
         missing = set(expected) - found.keys()
         if missing and not args.smoke:
-            raise ValueError(f'{platform}: missing screenshots: {", ".join(sorted(missing))}')
+            if not args.partial:
+                raise ValueError(f'{platform}: missing screenshots: {", ".join(sorted(missing))}')
+            # A later failed page must not discard earlier successful captures.
+            # Pages retains the previous image for each absent screen.
+            print(f'{platform}: not captured: {", ".join(sorted(missing))}')
         captures.extend(found[screen] for screen in (list(found) if args.smoke else expected) if screen in found)
     if not captures:
         raise ValueError('No named native screenshots found')
@@ -82,7 +90,7 @@ def main():
         destination = args.output / capture['path']
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(capture.pop('source'), destination)
-    manifest = dict(revision=args.revision, backend_revision=args.backend_revision, complete=not args.smoke, platforms=[dict(id=p, label=LABELS[p]) for p in EXPECTED if any(c['platform'] == p for c in captures)], captures=captures)
+    manifest = dict(revision=args.revision, backend_revision=args.backend_revision, complete=not (args.smoke or args.partial), partial=args.partial and not args.smoke, platforms=[dict(id=p, label=LABELS[p]) for p in EXPECTED if any(c['platform'] == p for c in captures)], captures=captures)
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Validated {len(captures)} native screenshots into {args.output}')
 

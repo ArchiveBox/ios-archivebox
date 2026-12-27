@@ -192,6 +192,7 @@ else
     ARCHIVEBOX_TEST_TOKEN="${ARCHIVEBOX_TEST_TOKEN:-}")
   test_action=test
 fi
+result=0
 xcodebuild "${test_args[@]}" "$test_action" || {
     result=$?
     # Distinguish an app assertion from a stopped server or an exhausted runner.
@@ -204,6 +205,9 @@ xcodebuild "${test_args[@]}" "$test_action" || {
       curl --fail --silent --show-error --max-time 15 \
         "$ARCHIVEBOX_TEST_SERVER/api/v1/openapi.json" -o /dev/null || true
     fi
-    exit "$result"
   }
+# Earlier named captures are still valid when a later UI assertion fails.
+# Export them before returning the test failure so CI can publish those images
+# without turning the failed test green.
 xcrun xcresulttool export attachments --path "$output/Capture.xcresult" --output-path "$output/attachments"
+exit "$result"

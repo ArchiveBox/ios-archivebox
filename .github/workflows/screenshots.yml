@@ -286,27 +286,37 @@ jobs:
           }) + '\n')
           PY
       - name: Capture every native app screen with XCTest
+        id: capture
         run: |
           if [[ '${{ matrix.platform }}' == macos ]]; then
             bash ScreenshotTests/run-mac-gallery.sh
           else
             bash scripts/capture-app-screenshots.sh iphone build/screenshots/iphone gallery
           fi
-      - name: Validate this complete capture group
+      - name: Validate successful screenshots
+        id: validate
+        if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         env:
           CAPTURE_BACKEND: ${{ env.BACKEND_REVISION }}
-        run: uv run --no-project python scripts/build-screenshot-gallery.py --platform '${{ matrix.platform }}' --revision "$SOURCE_SHA" --backend-revision "$CAPTURE_BACKEND"
+        run: |
+          options=()
+          if [[ '${{ steps.capture.outcome }}' == failure ]]; then options+=(--partial); fi
+          uv run --no-project python scripts/build-screenshot-gallery.py --platform '${{ matrix.platform }}' --revision "$SOURCE_SHA" --backend-revision "$CAPTURE_BACKEND" "${options[@]}"
       - uses: actions/upload-artifact@v4
+        id: gallery
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
         with:
           name: site-screenshots-${{ matrix.platform }}
           path: build/screenshots/gallery
           if-no-files-found: error
           retention-days: 90
-      - name: Publish this completed screenshot group
+      - name: Publish successful screenshots
+        if: ${{ !cancelled() && steps.gallery.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref main
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         with:
           name: app-screenshots-${{ matrix.platform }}
           path: |

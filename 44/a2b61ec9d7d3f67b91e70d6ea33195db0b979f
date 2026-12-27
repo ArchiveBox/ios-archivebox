@@ -1,0 +1,35 @@
+App/Info.plist
+  s_5ec7e1aa914d69::t_896641ee109a72 29-32
+App/SetupGuide.swift
+  s_5ec7e1aa914d69::t_34eb609b1165e1 169,198,258-259
+ArchiveBox.xcodeproj/xcshareddata/xcschemes/ArchiveBoxMacScreenshots.xcscheme
+  s_5ec7e1aa914d69::t_7b288876e63033 64-73
+ArchiveBox.xcodeproj/xcshareddata/xcschemes/ArchiveBoxScreenshots.xcscheme
+  s_5ec7e1aa914d69::t_e2b17d16ca428b 81-90
+MacLocalUI/LocalServerSection.swift
+  s_5ec7e1aa914d69::t_db106968b84d9d 42-48
+ScreenshotTests/project.yml
+  s_5ec7e1aa914d69::t_69a1348ec85489 35-36,46-47
+Sources/ArchiveBoxCore/ConnectionLink.swift
+  s_5ec7e1aa914d69::t_86549365204dc4 49,51,53-63,83-88
+Sources/ArchiveBoxCore/TailscaleGuide.swift
+  s_5ec7e1aa914d69::t_0869a520020223 36,38,92-96,99,119-133,142,315-347,358-360,378,380,389
+project.yml
+  s_5ec7e1aa914d69::t_b317bd526324a8 57,440-441,453-454
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44a2b61ec9d7d3f67b91e70d6ea33195db0b979f",
+  "prompts": {},
+  "sessions": {
+    "s_5ec7e1aa914d69": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216fa-9135-7f82-9814-886f24937e1b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

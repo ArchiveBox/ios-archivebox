@@ -7,11 +7,23 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
     public let name: String
     public let server: URL
     public let token: String
+    // Optional fields preserve existing single-address Keychain records.
+    private let alternatives: [URL]?
+    public let collectionID: String?
+    public var addresses: [URL] { [server] + (alternatives ?? []) }
+    public var shortestAddress: URL {
+        addresses.min { $0.absoluteString.count < $1.absoluteString.count } ?? server
+    }
     /// nil selects the server's named Default persona. It never grants cookie-sync consent.
     public let persona: String?
-    public init(id: String = UUID().uuidString.lowercased(), name: String = "", server: URL, token: String, persona: String? = nil) {
+    public init(id: String = UUID().uuidString.lowercased(), name: String = "", server: URL, token: String, persona: String? = nil,
+                addresses: [URL] = [], collectionID: String? = nil) {
         self.id = id; self.name = name.isEmpty ? (server.host() ?? server.absoluteString) : name
         self.server = server; self.token = token; self.persona = persona
+        var seen = Set([server])
+        let others = addresses.filter { seen.insert($0).inserted }
+        alternatives = others.isEmpty ? nil : others
+        self.collectionID = collectionID
     }
     // Keep the saved origin and credentials intact when presenting the
     // same device under its loopback IP or ArchiveBox's local API name.
@@ -19,16 +31,16 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
         guard let host = server.host()?.lowercased() else { return false }
         return ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host) || host.hasSuffix(".localhost")
     }
-    public var displayName: String { isLocalhost ? "Localhost" : (name.isEmpty ? server.host() ?? server.absoluteString : name) }
+    public var displayName: String { isLocalhost ? "Localhost" : (shortestAddress.host() ?? shortestAddress.absoluteString) }
 
     public func menuLabel(in servers: [Self]) -> String {
-        guard isLocalhost else { return server.absoluteString }
+        guard isLocalhost else { return shortestAddress.absoluteString }
         // Two local collections can run on separate ports. Keep their full origins distinct.
         return servers.contains { $0.id != id && $0.isLocalhost } ? "Localhost · \(server.absoluteString)" : "Localhost"
     }
     public var hasAPIKey: Bool { !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    enum CodingKeys: String, CodingKey { case id, name, server, token, persona }
+    enum CodingKeys: String, CodingKey { case id, name, server, token, persona, alternatives, collectionID }
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(id, forKey: .id)
@@ -36,6 +48,8 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
         try values.encode(server, forKey: .server)
         try values.encode(token, forKey: .token)
         try values.encode(persona, forKey: .persona)
+        try values.encodeIfPresent(alternatives, forKey: .alternatives)
+        try values.encodeIfPresent(collectionID, forKey: .collectionID)
     }
 
 }
@@ -82,6 +96,9 @@ public struct ServerRegistry: Codable, Sendable, Equatable {
         let ids = Set(servers.map(\.id))
         guard schema_version == 1, ids.count == servers.count,
               servers.allSatisfy({ UUID(uuidString: $0.id)?.uuidString.lowercased() == $0.id && ["http", "https"].contains($0.server.scheme ?? "") && $0.server.host() != nil && $0.server.user() == nil && $0.server.password() == nil && $0.server.query() == nil && $0.server.fragment() == nil }),
+              servers.allSatisfy({ saved in saved.addresses.dropFirst().allSatisfy { url in
+                  (try? ServerAddress.normalize(url.absoluteString)) == url
+              } }),
               active_server_id.map({ ids.contains($0) }) ?? true,
               Set(default_server_ids).count == default_server_ids.count,
               default_server_ids.allSatisfy({ ids.contains($0) }) else {

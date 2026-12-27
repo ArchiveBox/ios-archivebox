@@ -25,6 +25,7 @@ final class SettingsModel: ObservableObject {
     @Published var startupLog = ""
     @Published var ready = false
     @Published var terminalConnected = false
+    @Published var interfaces = ServerInterface.current()
     @Published var networkOptions = NetworkOptions.load()
     @Published var networkURLs: [URL] = []
     @Published var settingsVisible = true
@@ -47,14 +48,21 @@ final class SettingsModel: ObservableObject {
     @Published var tailscaleIP: String?
     @Published var tailscaleInstalled = TailscaleNetwork.executable != nil
     var needsTailscale: Bool {
-        networkOptions.tailnet || networkOptions.internet || (networkOptions.https && networkOptions.certificate == .tailscale)
+        networkOptions.internet || (networkOptions.https && networkOptions.certificate == .tailscale)
     }
     var tailscaleConnectionURL: URL? {
-        guard let tailscaleIP else { return nil }
-        let applied = NetworkOptions.load()
-        if applied.https, let url = networkURLs.first(where: { $0.scheme == "https" }) { return url }
-        return networkURLs.first(where: { $0.host() == tailscaleIP })
-            ?? URL(string: "http://\(tailscaleIP):\(applied.port)")
+        // A connected Mac can still be serving only on localhost. Pair with
+        // an active listener, never an address inferred from the adapter.
+        guard ready, let tailscaleIP else { return nil }
+        return networkURLs.first { $0.scheme == "https" && $0.host()?.hasSuffix(".ts.net") == true }
+            ?? networkURLs.first { $0.host() == tailscaleIP }
+    }
+    var connectionURLs: [URL] {
+        // A verified custom domain can terminate HTTPS upstream of Caddy.
+        // Only advertise local listeners over Bonjour, but share both in the QR.
+        guard let details = serverDetails, !(details.configuredBaseURL ?? "").isEmpty,
+              !networkURLs.contains(details.base) else { return networkURLs }
+        return networkURLs + [details.base]
     }
     var primaryConnectionURL: URL? {
         if let details = serverDetails, !(details.configuredBaseURL ?? "").isEmpty { return details.base }
@@ -108,10 +116,6 @@ final class SettingsModel: ObservableObject {
     init(runtime: Runtime) {
         self.runtime = runtime
         collectionDirectory = runtime.collectionDirectory
-        if !tailscaleInstalled, UserDefaults.standard.data(forKey: "networkAccessOptions") == nil {
-            networkOptions.tailnet = false
-            networkOptions.certificate = .own
-        }
         terminal.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         terminal.nativeForegroundColor = .textColor
         terminal.nativeBackgroundColor = .textBackgroundColor
@@ -123,9 +127,9 @@ final class SettingsModel: ObservableObject {
         detail = "Loading server configuration…"
         await refreshTailscale()
         let details = try await Task.detached { [runtime] in try runtime.management() }.value
-        if UserDefaults.standard.data(forKey: "networkAccessOptions") != nil {
-            networkURLs = try await networkAccess.start(options: networkOptions)
-        }
+        // First-run admin setup must remain on loopback. A missing optional
+        // network or occupied port must not block local server startup.
+        if details.hasAdmin { await refreshListeners() }
         await refreshManagedTailscaleHTTPS()
         serverDetails = details
         baseURLDraft = details.configuredBaseURL ?? details.base.absoluteString
@@ -134,7 +138,6 @@ final class SettingsModel: ObservableObject {
         try await didUpdateDetails?(details)
         connectionAPIKey = details.hasAdmin ? try await Task.detached { [runtime] in try runtime.browserAPIKey() }.value : nil
         didStart()
-        automaticallyConnectTailnetIfNeeded()
         importBrowserProfiles()
     }
 
@@ -259,8 +262,14 @@ final class SettingsModel: ObservableObject {
     func refreshDetails() {
         guard ready, loadingDetails == nil, !managementBusy, !sharingBusy, !restarting else { return }
         loadingDetails = Task {
+            let previous = interfaces
             _ = await updateUsers()
             await refreshTailscale()
+            // Rebind the saved choices, never partially edited form values.
+            if hasAdmin && previous != interfaces {
+                await refreshListeners()
+                await refreshManagedTailscaleHTTPS()
+            }
             loadingDetails = nil
         }
     }
@@ -272,6 +281,7 @@ final class SettingsModel: ObservableObject {
 
     private func refreshTailscale() async {
         refreshTailscaleAvailability()
+        interfaces = ServerInterface.current()
         do {
             let status = try await TailscaleNetwork.read()
             tailscaleIP = status.Self?.TailscaleIPs?.first(where: { !$0.contains(":") })
@@ -288,10 +298,15 @@ final class SettingsModel: ObservableObject {
         managementBusy = true; managementError = nil
         defer { managementBusy = false }
         do {
+            let hadAdmin = hasAdmin
             let refreshDraft = serverDetails == nil || !httpChanged
             serverDetails = try await Task.detached { [runtime] in
                 try runtime.management(username: username, email: email, password: password)
             }.value
+            // Admin creation may happen in this window or another client.
+            // Enable the saved listeners only once setup has finished.
+            if hasAdmin && !hadAdmin { await refreshListeners() }
+            if hadAdmin && !hasAdmin { await stopNetworkAccess() }
             if refreshDraft, let serverDetails {
                 baseURLDraft = serverDetails.configuredBaseURL ?? serverDetails.base.absoluteString; securityModeDraft = serverDetails.securityMode
             }
@@ -462,7 +477,7 @@ extension SettingsModel {
         if enabled {
             networkOptions.https = true
             networkOptions.certificate = .tailscale
-        } else if networkOptions.certificate == .tailscale && !networkOptions.tailnet {
+        } else if networkOptions.certificate == .tailscale && !networkOptions.tailnet && networkOptions.any != true {
             networkOptions.https = false
         }
         startSharing()
@@ -498,12 +513,17 @@ extension SettingsModel {
         } catch { sharingError = error.localizedDescription }
     }
 
-    private func automaticallyConnectTailnetIfNeeded() {
-        guard hasAdmin, serverDetails?.base.host()?.hasSuffix(".localhost") == true,
-              UserDefaults.standard.string(forKey: "networkSetupChoice") == nil,
-              TailscaleNetwork.executable != nil else { return }
-        startSharing()
+    private func refreshListeners() async {
+        guard runtime.ownsService, !shuttingDown else { return }
+        do {
+            networkURLs = try await networkAccess.start(options: NetworkOptions.load())
+            advertiseNetwork()
+        } catch {
+            await stopNetworkAccess()
+            sharingError = error.localizedDescription
+        }
     }
+
     enum SharingMode { case direct, serve, funnel }
     func startSharing(mode: SharingMode = .direct) {
         guard sharingTask == nil else { return }
@@ -596,7 +616,7 @@ extension SettingsModel {
             tailscaleURL = address; connectionError = nil; ready = true; state = "Running"
             sharingMessage = publicAccess
                 ? "Funnel is enabled and the HTTPS API works from this Mac. Check from a phone with Wi-Fi and Tailscale off to confirm access from outside your network."
-                : "Ready. On your iPhone, open ArchiveBox → Find a server. Keep Tailscale connected."
+                : "On your other device, connect to Tailscale and choose Find ArchiveBox servers."
             restarting = false
             advertiseNetwork()
         } catch {
@@ -633,17 +653,21 @@ extension SettingsModel {
         await applyNetworkOptions()
     }
     func advertiseNetwork() {
-        if !networkURLs.isEmpty { bonjour.publish(networkURLs) }
-        else if let base = serverDetails?.base { bonjour.publish(base) }
+        // Publish only Caddy's concrete addresses. Never advertise the
+        // loopback backend, a configured public URL or a Funnel endpoint.
+        bonjour.publish(networkAccess.urls, interfaces: interfaces)
     }
-    func stopNetworkAccess() async { await networkAccess.stop(); bonjour.publish([]) }
+    func stopNetworkAccess() async {
+        bonjour.publish([], interfaces: [])
+        await networkAccess.stop()
+        networkURLs = []
+    }
 
     func applyNetworkOptions() async {
         guard ready, hasAdmin, runtime.ownsService, !managementBusy, !restarting, !starting,
               !sharingBusy, let previous = serverDetails else { return }
         let options = networkOptions
         let oldOptions = NetworkOptions.load()
-        let hadNetworkOptions = UserDefaults.standard.data(forKey: "networkAccessOptions") != nil
         sharingBusy = true; sharingMessage = "Preparing network access…"; sharingError = nil
         pauseMonitoring(); await loadingDetails?.value
         defer { sharingBusy = false; restarting = false; if !shuttingDown { monitor() } }
@@ -655,7 +679,7 @@ extension SettingsModel {
             if options.https && options.certificate != .tailscale && options.certificate != .own {
                 throw ArchiveBoxError.message("Complete certificate setup, then select My own certificate to import the certificate and key, or use an existing HTTPS proxy address.")
             }
-            if options.https && options.certificate == .tailscale && !options.tailnet && !options.internet {
+            if options.https && options.certificate == .tailscale && !options.tailnet && options.any != true && !options.internet {
                 throw ArchiveBoxError.message("Enable Tailscale network access to use private Serve HTTPS, or choose a certificate for your LAN hostname.")
             }
             if options.https && options.certificate == .own && options.baseURL.isEmpty {
@@ -672,12 +696,19 @@ extension SettingsModel {
                 }.value
             }
             let checkURLs = options.baseURL.isEmpty ? networkURLs : [try ServerAddress.normalize(options.baseURL)]
-            for url in checkURLs { _ = try await ArchiveBoxClient().discoverServer(url.absoluteString) }
+            // Caddy opens every socket before reporting ready. Check the API
+            // once per adapter: a dual-stack VPN may not route its own IPv6.
+            var verified = Set<UInt32>()
+            for url in checkURLs {
+                if let local = interfaces.first(where: { $0.address == url.host() || $0.host == url.host() }),
+                   !verified.insert(local.index).inserted { continue }
+                _ = try await ArchiveBoxClient().discoverServer(url.absoluteString)
+            }
             try await didUpdateDetails?(updated)
             serverDetails = updated; baseURLDraft = updated.configuredBaseURL ?? updated.base.absoluteString; securityModeDraft = updated.securityMode
             ready = true; state = "Running"; connectionError = nil
             advertiseNetwork()
-            sharingMessage = "Network addresses verified. On your iPhone, scan a connection code or choose Find a server."
+            sharingMessage = "Network addresses verified."
             if options.https && options.certificate == .tailscale {
                 sharingBusy = false; restarting = false
                 await enableSharing(mode: options.internet ? .funnel : .serve)
@@ -699,10 +730,9 @@ extension SettingsModel {
                 } catch { message += " Could not restore server settings: \(error.localizedDescription)" }
             }
             do {
-                if hadNetworkOptions { networkURLs = try await networkAccess.start(options: oldOptions) }
-                else { await networkAccess.stop(); networkURLs = [] }
+                networkURLs = try await networkAccess.start(options: oldOptions)
             }
-            catch { await networkAccess.stop(); networkURLs = []; message += " Previous network listeners could not restart." }
+            catch { await stopNetworkAccess(); message += " Previous network listeners could not restart." }
             advertiseNetwork(); sharingMessage = nil; sharingError = message
             networkOptions.internet = oldOptions.internet
         }

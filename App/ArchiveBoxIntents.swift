@@ -104,7 +104,7 @@ struct ArchivePageQuery: EntityStringQuery {
         var results: [ArchiveBoxSearchResult] = []
         for identifier in identifiers {
             guard let url = URL(string: identifier), let route = ArchiveRoute(url: url),
-                  case .snapshot(let server, let id) = route, server == configuration.server else { continue }
+                  case .snapshot(let server, let id) = route, configuration.addresses.contains(server) else { continue }
             let snapshot = try await client.snapshot(id: id, configuration: configuration)
             results.append(ArchiveBoxSearchResult(snapshot: snapshot, server: server))
         }

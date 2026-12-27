@@ -18,6 +18,9 @@ final class Runtime: Sendable {
     var cli: URL { resources.appendingPathComponent("runtime/bin/container") }
     let name = "archivebox-server"
     let address = ServerAddress.localServer
+    // Keep fresh installs on the requesting origin: a fixed loopback URL
+    // sends LAN and Tailnet clients back to their own devices on sign-in.
+    private let initialHTTPSettings = "archivebox config --set BASE_URL= SERVER_SECURITY_MODE=safe-onedomain-nojsreplay"
 
     // Expose only installed browser roots, read-only, at the Linux paths used
     // by ArchiveBox's Persona discovery. Never mount all of Application Support.
@@ -201,7 +204,7 @@ final class Runtime: Sendable {
             if !fm.fileExists(atPath: collectionDirectory.appendingPathComponent("index.sqlite3").path) {
                 _ = try command(["run", "--rm", "--env", "OPENCODE_ENABLED=true", "--volume", collectionDirectory.path + ":/data"] + browserProfileMountArguments + [
                                  "archivebox/archivebox:latest", "/bin/sh", "-c",
-                                 "archivebox init && archivebox config --set BASE_URL=\(address.absoluteString)"])
+                                 "archivebox init && \(initialHTTPSettings)"])
             }
             try await runContainer()
         }
@@ -231,7 +234,7 @@ final class Runtime: Sendable {
         return ["run", "--rm", "--interactive", "--tty", "--name", name + "-init", "--env", "TERM=xterm-256color", "--env", "OPENCODE_ENABLED=true",
                 "--workdir", "/data", "--volume", collectionDirectory.path + ":/data"] + browserProfileMountArguments + ["archivebox/archivebox:latest",
                 "/bin/bash", "--noprofile", "--norc", "-c",
-                "printf '$ archivebox init\\n'; archivebox init" + (newCollection ? " && archivebox config --set BASE_URL=\(address.absoluteString)" : "")]
+                "printf '$ archivebox init\\n'; archivebox init" + (newCollection ? " && \(initialHTTPSettings)" : "")]
     }
 
     func startCollection() async throws { try await runContainer(); try await waitUntilReady() }

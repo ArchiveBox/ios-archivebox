@@ -52,6 +52,8 @@
 	<array>
 		<string>_archivebox._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan another device’s ArchiveBox QR code to connect to its archive.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find ArchiveBox servers nearby and connect to your archive.</string>
 	<key>NSUserActivityTypes</key>

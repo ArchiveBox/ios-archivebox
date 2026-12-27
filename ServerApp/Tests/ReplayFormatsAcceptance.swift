@@ -10,7 +10,8 @@ import Foundation
         guard let ip = status.Self?.TailscaleIPs?.first(where: { !$0.contains(":") }), let token = try runtime.browserAPIKey() else {
             throw ArchiveBoxError.message("This acceptance check requires Tailscale and an administrator")
         }
-        let hosts = ["archivebox.localhost", "admin.archivebox.localhost", "api.archivebox.localhost", "web.archivebox.localhost", ip] + NetworkAccess.lanAddresses()
+        let hosts = ["archivebox.localhost", "admin.archivebox.localhost", "api.archivebox.localhost", "web.archivebox.localhost", ip]
+            + ServerInterface.current().filter(\.lan).map(\.host)
         let client = ArchiveBoxClient()
         for host in hosts {
             let origin = URL(string: "http://\(host):5797")!

@@ -13,7 +13,7 @@ import Vision
             throw ArchiveBoxError.message("Connect Tailscale and create an administrator first.")
         }
         let server = URL(string: "http://\(ip):5797")!
-        let renderer = ImageRenderer(content: ConnectionCode(server: server, apiKey: key)
+        let renderer = ImageRenderer(content: ConnectionCode(servers: [server])
             .frame(width: 440).padding().background(.white))
         renderer.scale = 2
         guard let image = renderer.cgImage else { throw ArchiveBoxError.message("Could not render connection QR.") }

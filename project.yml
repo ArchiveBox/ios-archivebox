@@ -75,6 +75,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSBonjourServices: ["_archivebox._tcp"]
+        NSCameraUsageDescription: Scan another device’s ArchiveBox QR code to connect to its archive.
         NSLocalNetworkUsageDescription: Find ArchiveBox servers nearby and connect to your archive.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -186,6 +187,7 @@ targets:
             NSSendTypes: [public.url, public.utf8-plain-text, public.rtf]
             NSRequiredContext: {}
         NSBonjourServices: ["_archivebox._tcp"]
+        NSCameraUsageDescription: Scan another device’s ArchiveBox QR code to connect to its archive.
         NSLocalNetworkUsageDescription: Find ArchiveBox servers nearby and connect to your archive.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

@@ -9,7 +9,7 @@ final class SettingsModel {
     private let validationDiagnosticID = String(UUID().uuidString.prefix(8))
     var rememberedServers: [ServerConfiguration] = []
     var quickSwitchServers: [ServerConfiguration] {
-        rememberedServers.filter(\.hasAPIKey)
+        rememberedServers
     }
     var switchingServer = false
 
@@ -109,6 +109,25 @@ final class SettingsModel {
         scheduleValidation()
     }
 
+    func useConnectionLink(_ addresses: [URL], apiKey: String? = nil) {
+        guard let url = addresses.first else { return }
+        if addresses.count == 1 { useConnectionLink(url, apiKey: apiKey); return }
+        // A scan is an address suggestion. Never splice an unfamiliar route
+        // into an existing set of credentials based on one shared address.
+        if let saved = rememberedServers.first(where: { Set($0.addresses) == Set(addresses) }) {
+            useRememberedServer(saved)
+            return
+        }
+        #if os(macOS)
+        selectConnection(.remote)
+        #endif
+        serverChanged()
+        pendingConnection = ServerConfiguration(server: url, token: "", addresses: addresses)
+        serverText = url.absoluteString
+        dismissSetupGuide()
+        scheduleValidation(debounce: false)
+    }
+
     func useConnectionLink(_ url: URL, apiKey: String?) {
         guard let apiKey, !apiKey.isEmpty else { useDiscoveredServer(url); return }
         #if os(macOS)
@@ -180,6 +199,7 @@ final class SettingsModel {
         adminDestination = url; adminNavigationID = UUID()
     }
 
+    private var pendingConnection: ServerConfiguration?
     var server_id: String?
     var serverText = ""
     var tokenText = ""
@@ -403,6 +423,7 @@ final class SettingsModel {
         validation?.cancel(); busy = false; serverError = nil; tokenError = nil
         // A changed destination must not silently receive the previous server’s key.
         server_id = nil
+        pendingConnection = nil
         tokenText = ""
         verifiedServer = nil; verifiedToken = nil; adminDestination = nil
         personas = []; persona = ""; personaError = nil; personasLoaded = false
@@ -420,6 +441,17 @@ final class SettingsModel {
         tokenError = nil
         personas = []; personaError = nil; personasLoaded = false
         verifiedToken = nil; tokenMessage = nil; savedMessage = nil; errorMessage = nil
+    }
+
+    private func discoverConnection() async throws -> URL {
+        let known = pendingConnection ?? rememberedServers.first { $0.id == server_id }
+        guard let known, known.addresses.count > 1 else { return try await client.discoverServer(serverText) }
+        let destination = try await client.resolve(known)
+        let address = try await client.discoverServer(destination.server.absoluteString)
+        try Task.checkCancellation()
+        guard address == destination.server else { throw ArchiveBoxError.message("The server returned a different address.") }
+        pendingConnection = destination
+        return address
     }
 
     func testServer(localPassword: String? = nil) async {
@@ -457,10 +489,10 @@ final class SettingsModel {
                 serverText = LocalServer.address
                 if !key.isEmpty { tokenText = key }
             } else {
-                server = try await client.discoverServer(serverText)
+                server = try await discoverConnection()
             }
             #else
-            server = try await client.discoverServer(serverText)
+            server = try await discoverConnection()
             #endif
             try Task.checkCancellation()
             let changed = server.absoluteString != serverText
@@ -550,9 +582,22 @@ final class SettingsModel {
             // Initial discovery already verified ArchiveBox's API identity and capabilities.
             // Rebuilding and decoding the full OpenAPI schema on every five-second heartbeat
             // adds avoidable work to the server while it handles normal app requests.
-            try await client.healthCheck(server: server)
-            try Task.checkCancellation()
-            guard verifiedServer == server else { return }
+            if let saved = rememberedServers.first(where: { $0.id == server_id }), saved.addresses.count > 1 {
+                let destination = try await client.resolve(saved, preferCurrent: true)
+                guard !Task.isCancelled, verifiedServer == server, !busy else { return }
+                if destination.server != server {
+                    // The normal server-change observer resets the cookie
+                    // store before opening a session on the new origin.
+                    serverText = destination.server.absoluteString
+                    verifiedServer = destination.server
+                    serverMessage = "Connected to ArchiveBox."
+                    try persistConnection()
+                }
+            } else {
+                try await client.healthCheck(server: server)
+                try Task.checkCancellation()
+                guard verifiedServer == server else { return }
+            }
             serverReachable = true
             serverError = nil
         } catch {
@@ -597,10 +642,11 @@ final class SettingsModel {
         guard let server = verifiedServer else { return }
         var registry = try AppEnvironment.store.load()
         let selects_destination = server_id == nil
-        let existing = registry.servers.first { $0.id == server_id }
-            ?? registry.servers.first { $0.server == server }
+        let existing = pendingConnection ?? registry.servers.first { $0.id == server_id }
+            ?? registry.servers.first { $0.server == server && $0.addresses.count == 1 }
         let configuration = ServerConfiguration(id: existing?.id ?? UUID().uuidString.lowercased(),
-            name: existing?.name ?? "", server: server, token: acceptedToken ?? verifiedToken ?? existing?.token ?? "", persona: persona.isEmpty ? nil : persona)
+            name: existing?.name ?? "", server: server, token: acceptedToken ?? verifiedToken ?? existing?.token ?? "", persona: persona.isEmpty ? nil : persona,
+            addresses: existing?.addresses ?? [], collectionID: existing?.collectionID)
         registry.upsert(configuration)
         registry.servers.removeAll { $0.id == configuration.id }
         registry.servers.insert(configuration, at: 0)
@@ -619,6 +665,7 @@ final class SettingsModel {
         try AppEnvironment.store.save(registry)
         rememberedServers = registry.servers
         server_id = configuration.id
+        pendingConnection = nil
         ArchiveSystemIndex.connectionChanged()
     }
 
@@ -627,6 +674,7 @@ final class SettingsModel {
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     @State private var networkGuide = false
+    @State private var scanning = false
     @State private var discovery = false
     @State private var nearby = ServerDiscovery()
     @Environment(\.scenePhase) private var scenePhase
@@ -675,10 +723,11 @@ struct SettingsView: View {
                 if #available(iOS 27, *) { LocalServerSection(model: model) }
                 #endif
 
-                if showRemoteFields || !model.rememberedServers.isEmpty {
-                    Section {
-                        nearbyServers
-                    }
+                Section {
+                    Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("network.scan")
+                    if showRemoteFields || !model.rememberedServers.isEmpty { nearbyServers }
                 }
                 if showRemoteFields {
                     Section {
@@ -746,6 +795,9 @@ struct SettingsView: View {
             .scrollDismissesKeyboard(.immediately)
             .onSubmit { focusedField = nil }
             .navigationTitle("Settings")
+            .sheet(isPresented: $scanning) {
+                ConnectionScanner { model.useConnectionLink($0) }
+            }
             .sheet(isPresented: $networkGuide) { TailscaleGuide(role: .client, connect: model.useDiscoveredServer) }
             .sheet(isPresented: $discovery) { ServerDiscoveryView(select: model.useDiscoveredServer) }
             .confirmationDialog("Reset this app’s setup?", isPresented: $confirmingReset) {
@@ -906,7 +958,7 @@ struct SettingsView: View {
     }
 
     private var nearbyServers: some View {
-        let rememberedURLs = Set(model.rememberedServers.map { $0.server.absoluteString })
+        let rememberedURLs = Set(model.rememberedServers.flatMap { $0.addresses.map(\.absoluteString) })
         let discovered = nearby.results.filter { !rememberedURLs.contains($0.url.absoluteString) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -929,7 +981,7 @@ struct SettingsView: View {
                     } label: {
                         HStack {
                             Label {
-                                Text(saved.isLocalhost ? "Localhost · \(saved.server.absoluteString)" : saved.server.absoluteString)
+                                Text(saved.isLocalhost ? "Localhost · \(saved.server.absoluteString)" : saved.shortestAddress.absoluteString)
                                     .font(.subheadline.monospaced()).lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } icon: { Image(systemName: "clock.arrow.circlepath") }

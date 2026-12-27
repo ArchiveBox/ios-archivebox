@@ -238,32 +238,3 @@ extension ServerDiscovery: @preconcurrency NetServiceBrowserDelegate, @preconcur
         })
     }
 }
-
-/// Advertise each enabled route; mDNS is local-link only, including tailnet URLs.
-@MainActor
-public final class ArchiveBoxBonjour: NSObject, @preconcurrency NetServiceDelegate {
-    private var services: [NetService] = []
-    private var advertised: [URL] = []
-    public override init() { super.init() }
-    public func publish(_ url: URL) { publish([url]) }
-    public func publish(_ urls: [URL]) {
-        let urls = urls.filter { url in
-            guard let host = url.host() else { return false }
-            return host != "localhost" && host != "127.0.0.1" && host != "::1" && !host.hasSuffix(".localhost")
-        }
-        guard advertised != urls else { return }
-        services.forEach { $0.stop() }; services = []; advertised = urls
-        for url in urls {
-            let label = url.host()?.hasPrefix("100.") == true || url.host()?.hasSuffix(".ts.net") == true ? "Tailscale" : "Network"
-            let service = NetService(domain: "local.", type: "_archivebox._tcp.", name: "ArchiveBox (\(label))", port: Int32(url.port ?? (url.scheme == "https" ? 443 : 80)))
-            service.delegate = self
-            service.setTXTRecord(NetService.data(fromTXTRecord: ["url": Data(url.absoluteString.utf8)]))
-            service.schedule(in: .main, forMode: .common)
-            service.publish(); services.append(service)
-        }
-    }
-    public func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
-        NSLog("ArchiveBox Bonjour registration failed: %@", errorDict)
-        advertised = [] // A later refresh may publish after permissions change.
-    }
-}

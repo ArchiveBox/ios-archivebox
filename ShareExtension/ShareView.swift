@@ -207,7 +207,7 @@ struct ShareView: View {
                         catch { share.current.optionsError = error.localizedDescription }
                     }
                 } label: {
-                    Label(server.isLocalhost || showScheme ? server.menuLabel(in: share.servers) : server.server.formatted(.url.scheme(.never).host(.always).port(.always)),
+                    Label(server.isLocalhost || showScheme ? server.menuLabel(in: share.servers) : server.shortestAddress.formatted(.url.scheme(.never).host(.always).port(.always)),
                           systemImage: server.id == model.configuration?.id ? "checkmark.circle.fill" : "server.rack")
                 }
                 .accessibilityLabel(server.menuLabel(in: share.servers))
@@ -384,12 +384,26 @@ private struct SharePage: View {
         .task {
             do {
                 let auth = BrowserAuthentication()
-                try await auth.authenticate(server: configuration.server, token: configuration.token)
+                let destination = try await ArchiveBoxClient().resolve(configuration)
+                try await auth.authenticate(server: destination.server, token: destination.token)
                 var settings = WebPage.Configuration()
                 settings.websiteDataStore = auth.dataStore
                 let browser = WebPage(configuration: settings)
                 page = browser
-                for try await _ in browser.load(auth.authenticatedPageURL(url)) {}
+                // A different saved address can win while the sheet opens.
+                // Keep the selected crawl or session, but use the origin we authenticated.
+                var target = url
+                if destination.addresses.count > 1,
+                   let origin = try? ServerAddress.normalize(url.absoluteString),
+                   destination.addresses.contains(origin),
+                   var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                    parts.scheme = destination.server.scheme
+                    parts.host = destination.server.host
+                    parts.port = destination.server.port
+                    guard let resolved = parts.url else { throw URLError(.badURL) }
+                    target = resolved
+                }
+                for try await _ in browser.load(auth.authenticatedPageURL(target)) {}
             } catch { errorMessage = error.localizedDescription }
         }
     }

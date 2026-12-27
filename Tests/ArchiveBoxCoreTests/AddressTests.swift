@@ -2,6 +2,21 @@ import Foundation
 import Testing
 @testable import ArchiveBoxCore
 
+@Test func sharingUsesOnlyAssignedAddresses() throws {
+    let interfaces = ServerInterface.current()
+    let custom = try ServerInterface.selected(interfaces, lan: false, tailnet: false, custom: "127.0.0.1, 0:0:0:0:0:0:0:1")
+    #expect(Set(custom.map(\.host)) == ["127.0.0.1", "[::1]"])
+    #expect(custom.allSatisfy { !$0.advertise })
+    let any = try ServerInterface.selected(interfaces, any: true, lan: false, tailnet: false, custom: "")
+    #expect(any == interfaces)
+    #expect(try ServerInterface.selected(interfaces, lan: false, tailnet: false, custom: nil).isEmpty)
+    for text in ["", "0.0.0.0", "::", "*", "127.0.0.1,"] {
+        #expect(throws: ArchiveBoxError.self) {
+            try ServerInterface.selected(interfaces, lan: true, tailnet: true, custom: text)
+        }
+    }
+}
+
 @Test func normalizesSharedTagsWithoutLosingMultiwordNames() {
     #expect(ArchiveTags.normalize([" research, read later\nSwift ", "RESEARCH", "", "café"]) == ["research", "read later", "Swift", "café"])
     #expect(ArchiveTags.normalize([" ,\n  "]).isEmpty)

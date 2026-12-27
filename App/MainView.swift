@@ -18,7 +18,7 @@ struct MainView: View {
     @Bindable var settings: SettingsModel
     var settingsNavigationID: UUID? = nil
     var addNavigationID: UUID? = nil
-    @State private var incomingServer: URL?
+    @State private var incomingServers: [URL] = []
     @State private var incomingAPIKey: String?
     @State private var confirmingServer = false
     @State private var didChooseLaunchScreen = false
@@ -198,19 +198,21 @@ struct MainView: View {
         }
         .confirmationDialog("Connect to this ArchiveBox server?", isPresented: $confirmingServer) {
             Button("Use this server") {
-                if let incomingServer { settings.useConnectionLink(incomingServer, apiKey: incomingAPIKey); activate(.settings) }
+                settings.useConnectionLink(incomingServers, apiKey: incomingAPIKey)
                 incomingAPIKey = nil
+                activate(.settings)
             }
-            Button("Cancel", role: .cancel) { incomingAPIKey = nil; incomingServer = nil }
-        } message: { Text(incomingServer?.absoluteString ?? "") }
+            Button("Cancel", role: .cancel) { incomingAPIKey = nil; incomingServers = [] }
+        } message: { Text(incomingServers.map(\.absoluteString).joined(separator: "\n")) }
         .onOpenURL { url in
             if let route = ArchiveRoute(url: url) { archiveNavigation.open(route); return }
-            if let server = ConnectionLink.server(from: url) {
+            let servers = ConnectionLink.servers(from: url)
+            if !servers.isEmpty {
                 settings.load()
-                incomingServer = server
+                incomingServers = servers
                 incomingAPIKey = ConnectionLink.apiKey(from: url)
                 if settings.serverText.isEmpty {
-                    settings.useConnectionLink(server, apiKey: incomingAPIKey); activate(.settings)
+                    settings.useConnectionLink(servers, apiKey: incomingAPIKey); activate(.settings)
                     incomingAPIKey = nil
                 } else { confirmingServer = true }
             }
@@ -250,13 +252,13 @@ struct MainView: View {
             case .snapshot(let server, let id):
                 do {
                     let configuration = try AppEnvironment.requireConfiguration()
-                    guard server == configuration.server else {
+                    guard configuration.addresses.contains(server) else {
                         throw ArchiveBoxError.message("This page belongs to a different ArchiveBox server. Connect to that server in Settings before opening the link.")
                     }
                     let snapshot = try await ArchiveBoxClient().snapshot(id: id, configuration: configuration)
                     try Task.checkCancellation()
                     guard try AppEnvironment.store.load().active_server == configuration else { return }
-                    let page = ArchiveBoxSearchResult(snapshot: snapshot, server: server)
+                    let page = ArchiveBoxSearchResult(snapshot: snapshot, server: configuration.server)
                     openSnapshot(page.archiveURL)
                     if #available(iOS 27.0, macOS 27.0, *) {
                         let intent = OpenArchivedPageWithSiriIntent()
@@ -774,6 +776,7 @@ struct MainView: View {
                     Button {
                         guard server.id != settings.server_id else { return }
                         settings.useRememberedServer(server)
+                        if !server.hasAPIKey { activate(.settings) }
                     } label: {
                         Label(server.menuLabel(in: settings.quickSwitchServers),
                               systemImage: server.id == settings.server_id ? "checkmark.circle.fill" : "server.rack")

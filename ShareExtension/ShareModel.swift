@@ -126,7 +126,9 @@ final class ShareSubmission {
     func loadPersonas() async {
         guard let configuration else { return }
         do {
-            let available = try await ArchiveBoxClient().personas(server: configuration.server, token: configuration.token)
+            let client = ArchiveBoxClient()
+            let destination = try await client.resolve(configuration)
+            let available = try await client.personas(server: destination.server, token: destination.token)
             personas = ["Default"] + available.map(\.name).filter { $0 != "Default" }
             personaError = nil
         } catch {
@@ -173,7 +175,8 @@ final class ShareSubmission {
         defer { isUpdating = false }
         optionsError = nil
         let selected = ServerConfiguration(id: configuration.id, name: configuration.name, server: configuration.server,
-                                           token: configuration.token, persona: persona == "Default" ? nil : persona)
+                                           token: configuration.token, persona: persona == "Default" ? nil : persona,
+                                           addresses: configuration.addresses, collectionID: configuration.collectionID)
         do {
             // A queued crawl cannot change persona or depth. Force a new capture
             // so ONLY_NEW cannot silently reuse the original settings. Keep the

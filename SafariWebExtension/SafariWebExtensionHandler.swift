@@ -2,8 +2,12 @@ import ArchiveBoxCore
 import Foundation
 import SafariServices
 
-final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
+@MainActor final class SafariWebExtensionHandler: NSObject, @preconcurrency NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
+        Task { await respond(to: context) }
+    }
+
+    private func respond(to context: NSExtensionContext) async {
         let response = NSExtensionItem()
         do {
             guard let item = context.inputItems.first as? NSExtensionItem,
@@ -12,7 +16,14 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                   message["schema_version"] as? Int == 1 else {
                 throw ArchiveBoxError.message("Unsupported native message.")
             }
-            let registry = try AppEnvironment.store.load()
+            var registry = try AppEnvironment.store.load()
+            let client = ArchiveBoxClient()
+            // Safari uses the native registry but issues its own requests.
+            // Never hand it a credential for an unverified or stale origin.
+            for saved in registry.servers where saved.addresses.count > 1 {
+                if let destination = try? await client.resolve(saved) { registry.upsert(destination) }
+                else { registry.remove(saved.id) }
+            }
             // Only this bundled extension can call its native handler.
             let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(registry))
             response.userInfo = [SFExtensionMessageKey: ["server_registry": value]]

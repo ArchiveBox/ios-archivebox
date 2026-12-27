@@ -18,11 +18,64 @@ public final class ArchiveBoxClient: Sendable {
         configuration.timeoutIntervalForRequest = discoveryTimeout ?? 15
         configuration.timeoutIntervalForResource = discoveryTimeout ?? 30
         configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
     }
 
     deinit { session.invalidateAndCancel() }
+
+    /// Select the destination before starting an operation. In particular,
+    /// never replay a write when its response was lost after acceptance.
+    public func resolve(_ configuration: ServerConfiguration, preferCurrent: Bool = false) async throws -> ServerConfiguration {
+        guard configuration.addresses.count > 1 else { return configuration }
+        let expected = configuration.collectionID
+        if configuration.hasAPIKey && expected == nil {
+            throw ArchiveBoxError.message("Sign in again to verify this archive.")
+        }
+        // Probe without credentials. Private IPs can be reassigned, so an
+        // ArchiveBox response alone cannot identify a saved collection.
+        // Keep an established browser session on the same origin while
+        // healthy. Only race alternatives after that address stops working.
+        if preferCurrent, let expected, (try? await collectionID(at: configuration.server)) == expected {
+            return configuration
+        }
+        let result = await withTaskGroup(of: (URL, String)?.self, returning: (URL, String)?.self) { group in
+            for address in configuration.addresses where !preferCurrent || address != configuration.server || expected == nil {
+                group.addTask {
+                    guard let id = try? await self.collectionID(at: address),
+                          expected == nil || expected == id else { return nil }
+                    return (address, id)
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
+        }
+        try Task.checkCancellation()
+        guard let (url, id) = result else { throw ArchiveBoxError.message("Couldn’t reach this archive at any saved address.") }
+        return ServerConfiguration(id: configuration.id, name: configuration.name, server: url,
+            token: configuration.token, persona: configuration.persona, addresses: configuration.addresses, collectionID: id)
+    }
+
+    private func collectionID(at server: URL) async throws -> String? {
+        // Older servers put the collection ID in the CSRF cookie name.
+        // The session neither follows redirects nor stores cookie values.
+        var request = URLRequest(url: server.appending(path: "admin/login/"), timeoutInterval: 4)
+        request.httpMethod = "HEAD"
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+        let prefix = "archivebox_csrftoken_"
+        for part in (http.value(forHTTPHeaderField: "Set-Cookie") ?? "").split(separator: ",") {
+            let name = part.prefix { $0 != "=" }.trimmingCharacters(in: .whitespaces)
+            if name.hasPrefix(prefix), name.count > prefix.count { return String(name.dropFirst(prefix.count)) }
+        }
+        return nil
+    }
 
     public func discoverServer(_ input: String) async throws -> URL {
         let candidates = try ServerAddress.candidates(for: input)
@@ -112,6 +165,7 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func snapshots(query: String = "", limit: Int = 50, configuration: ServerConfiguration) async throws -> [ArchiveSnapshot] {
+        let configuration = try await resolve(configuration)
         // Match the API's page-size ceiling; request one bounded result set so a
         // Shortcut cannot accidentally download the user's entire collection.
         guard (1...500).contains(limit) else { throw ArchiveBoxError.message("Choose between 1 and 500 results.") }
@@ -122,6 +176,7 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func snapshot(id: String, configuration: ServerConfiguration) async throws -> ArchiveSnapshot {
+        let configuration = try await resolve(configuration)
         guard ArchiveRoute.isSnapshotID(id) else { throw ArchiveBoxError.message("Invalid archived page identifier.") }
         let data = try await request(configuration.server, path: "api/v1/core/snapshot/\(id)", token: configuration.token,
                                      query: [URLQueryItem(name: "with_archiveresults", value: "false")])
@@ -130,6 +185,7 @@ public final class ArchiveBoxClient: Sendable {
 
     public func submit(urls: [URL], configuration: ServerConfiguration, depth: Int = 0,
                        tags: [String] = [], onlyNew: Bool? = nil) async throws -> SubmissionReceipt {
+        let configuration = try await resolve(configuration)
         guard (0...4).contains(depth) else { throw ArchiveBoxError.message("Choose a crawl depth between 0 and 4.") }
         guard !urls.isEmpty, urls.allSatisfy({ SharedLinks.isWebURL($0) }) else {
             throw ArchiveBoxError.message("Share an http:// or https:// link to ArchiveBox.")
@@ -153,6 +209,7 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func submitAgentTask(_ task: String, url: URL, for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws -> URL {
+        let configuration = try await resolve(configuration)
         guard receipt.server_id == configuration.id, !receipt.crawl_id.isEmpty, receipt.queued_urls.contains(url.absoluteString) else {
             throw ArchiveBoxError.message("The server did not confirm this capture.")
         }
@@ -185,6 +242,7 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func updateTags(_ tags: [String], for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws {
+        let configuration = try await resolve(configuration)
         let crawl_id = receipt.crawl_id
         guard receipt.server_id == configuration.id, !crawl_id.isEmpty else {
             throw ArchiveBoxError.message("The server did not return a crawl ID for updating tags.")
@@ -224,6 +282,7 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func removeSubmission(_ receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws {
+        let configuration = try await resolve(configuration)
         let crawl_id = receipt.crawl_id
         guard receipt.server_id == configuration.id, !crawl_id.isEmpty else {
             throw ArchiveBoxError.message("The server did not return a crawl ID for removal.")

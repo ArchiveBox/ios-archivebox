@@ -4,85 +4,62 @@ import SwiftUI
 
 struct PrivateSharingSection: View {
     @ObservedObject var model: SettingsModel
+    @State private var discovery = false
     @State private var guide = false
     @State private var certificateSetup = false
     @State private var confirmInternet = false
-    @State private var selectedAddress: URL?
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Localhost is always available on this Mac", systemImage: "desktopcomputer").foregroundStyle(.secondary)
-                    Toggle("Allow access from users on my local network", isOn: $model.networkOptions.lan)
-                        .accessibilityIdentifier("network.allowLAN")
-                    Text("Nearby discovery with mDNS. Use this on a network you trust.").font(.caption).foregroundStyle(.secondary)
-                    Toggle("Allow access from users on my Tailscale network", isOn: $model.networkOptions.tailnet)
-                        .accessibilityIdentifier("network.allowTailnet")
-                        .disabled(!model.tailscaleInstalled)
-                    Text("Tailscale encrypts traffic. mDNS advertises the tailnet address to nearby devices; it does not travel across the tailnet.").font(.caption).foregroundStyle(.secondary)
-                    Divider()
-                    Toggle("Allow access from users on the internet", isOn: Binding(
-                        get: { model.networkOptions.internet },
-                        set: { enabled in
-                            if enabled { confirmInternet = true }
-                            else { model.setInternetAccess(false) }
-                        }
-                    ))
-                        .accessibilityIdentifier("network.allowInternet")
-                        .disabled(!model.tailscaleInstalled || model.sharingBusy || !model.ready || !model.hasAdmin || model.managementBusy || model.restarting)
-                    Text("Turn on to set up public HTTPS with Tailscale Funnel. The app runs the commands and verifies the address for you.").font(.caption).foregroundStyle(.secondary)
-                    if !model.tailscaleInstalled {
-                        Link("Install Tailscale to enable private network and public HTTPS access", destination: URL(string: "https://tailscale.com/download/mac")!)
-                            .font(.caption)
-                    }
-                    if model.sharingPublic, let url = model.tailscaleURL, url.scheme == "https" {
-                        Label("Public HTTPS is on", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
-                        Link(url.absoluteString, destination: url).textSelection(.enabled)
-                    }
-                }.toggleStyle(.checkbox)
-                    Spacer(minLength: 0)
-                    if let url = model.tailscaleConnectionURL {
-                        VStack(alignment: .center, spacing: 6) {
-                            ConnectionCode(server: url, apiKey: model.qrAPIKey, compact: true, isVisible: model.settingsVisible)
-                        }.frame(width: 220).accessibilityIdentifier("network.tailscaleQR")
-                    }
+                NetworkAccessRow(interfaces: model.interfaces,
+                                 any: Binding(get: { model.networkOptions.any ?? false }, set: { model.networkOptions.any = $0 }),
+                                 lan: $model.networkOptions.lan,
+                                 tailnet: $model.networkOptions.tailnet, custom: $model.networkOptions.custom) {
+                    guide = true
+                }
+                Button("Find ArchiveBox servers", systemImage: "network") { discovery = true }
+                    .accessibilityIdentifier("network.discover")
+                if model.sharingPublic, model.tailscaleURL?.scheme == "https" {
+                    Button("Stop public HTTPS") { model.setInternetAccess(false) }
+                    Label("Public HTTPS is on", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
                 }
                 Divider()
-                TextField("BASE_URL", text: $model.networkOptions.baseURL, prompt: Text("BASE_URL: Automatic — use the address each device connects to"))
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("network.baseURL")
-                Text("Leave blank for localhost, LAN, Tailscale and public HTTPS to work side by side. Funnel supplies its own address automatically. Set BASE_URL only to pin a custom address.").font(.caption).foregroundStyle(.secondary)
-                TextField("Server listen port", value: $model.networkOptions.port, format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("network.port")
-                Picker("Serve using", selection: $model.networkOptions.https) {
-                    Text("HTTP").tag(false)
-                    Text("HTTPS").tag(true)
-                }.pickerStyle(.radioGroup).accessibilityIdentifier("network.protocol")
-                if model.networkOptions.https {
-                    Picker("Certificate / HTTPS provider", selection: $model.networkOptions.certificate) {
-                        ForEach(NetworkOptions.Certificate.allCases, id: \.self) {
-                            Text($0.rawValue).tag($0).disabled($0 == .tailscale && !model.tailscaleInstalled)
+                DisclosureGroup("Advanced") {
+                    TextField("BASE_URL", text: $model.networkOptions.baseURL, prompt: Text("BASE_URL: Automatic — use the address each device connects to"))
+                        .textFieldStyle(.roundedBorder).accessibilityIdentifier("network.baseURL")
+                    Text("Leave blank for localhost, LAN, Tailscale and public HTTPS to work side by side. Funnel supplies its own address automatically. Set BASE_URL only to pin a custom address.").font(.caption).foregroundStyle(.secondary)
+                    TextField("Server listen port", value: $model.networkOptions.port, format: .number.grouping(.never))
+                        .textFieldStyle(.roundedBorder).accessibilityIdentifier("network.port")
+                    Picker("Serve using", selection: $model.networkOptions.https) {
+                        Text("HTTP").tag(false)
+                        Text("HTTPS").tag(true)
+                    }.pickerStyle(.radioGroup).accessibilityIdentifier("network.protocol")
+                    if model.networkOptions.https {
+                        Picker("Certificate / HTTPS provider", selection: $model.networkOptions.certificate) {
+                            ForEach(NetworkOptions.Certificate.allCases, id: \.self) {
+                                Text($0.rawValue).tag($0).disabled($0 == .tailscale && !model.tailscaleInstalled)
+                            }
                         }
+                        HStack {
+                            Button("Set up certificate…", systemImage: "checkmark.seal") { certificateSetup = true }
+                            Button("Set up wildcard certificate…", systemImage: "square.stack.3d.up") { certificateSetup = true }
+                        }.disabled(model.networkOptions.certificate == .tailscale && !model.tailscaleInstalled)
+                        if model.networkOptions.certificate == .tailscale {
+                            Text("The app runs Serve for private HTTPS, or Funnel for internet access, and verifies the result. Tailscale chooses HTTPS port 443 or 8443. Enabled LAN listeners remain HTTP on the listen port above.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text("HTTP is encrypted inside Tailscale. On a LAN, HTTP traffic is not encrypted.").font(.caption).foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Button("Set up certificate…", systemImage: "checkmark.seal") { certificateSetup = true }
-                        Button("Set up wildcard certificate…", systemImage: "square.stack.3d.up") { certificateSetup = true }
-                    }.disabled(model.networkOptions.certificate == .tailscale && !model.tailscaleInstalled)
-                    if model.networkOptions.certificate == .tailscale {
-                        Text("The app runs Serve for private HTTPS, or Funnel for internet access, and verifies the result. Tailscale chooses HTTPS port 443 or 8443. Enabled LAN listeners remain HTTP on the listen port above.").font(.caption).foregroundStyle(.secondary)
+                    Picker("Server security mode", selection: $model.networkOptions.securityMode) {
+                        Text("Automatic (safe replay)").tag("auto")
+                        ForEach((model.serverDetails?.securityModes ?? []).filter { $0 != "auto" }, id: \.self) { Text($0).tag($0) }
                     }
-                } else {
-                    Text("HTTP is encrypted inside Tailscale. On a LAN, HTTP traffic is not encrypted.").font(.caption).foregroundStyle(.secondary)
-                }
-                Picker("Server security mode", selection: $model.networkOptions.securityMode) {
-                    Text("Automatic (safe replay)").tag("auto")
-                    ForEach((model.serverDetails?.securityModes ?? []).filter { $0 != "auto" }, id: \.self) { Text($0).tag($0) }
-                }
-                Text(model.networkOptions.securityMode == "auto"
-                     ? "Detected: one origin, archived JavaScript disabled. Use wildcard DNS and a matching certificate before overriding to safe-subdomains-fullreplay."
-                     : "Override: \(model.networkOptions.securityMode)").font(.caption).foregroundStyle(.secondary)
-                if model.networkOptions.securityMode == "danger-onedomain-fullreplay" {
-                    Text("Archived scripts would share the origin of your account. Use isolated subdomains for full replay instead.").font(.caption).foregroundStyle(.orange)
+                    Text(model.networkOptions.securityMode == "auto"
+                         ? "Detected: one origin, archived JavaScript disabled. Use wildcard DNS and a matching certificate before overriding to safe-subdomains-fullreplay."
+                         : "Override: \(model.networkOptions.securityMode)").font(.caption).foregroundStyle(.secondary)
+                    if model.networkOptions.securityMode == "danger-onedomain-fullreplay" {
+                        Text("Archived scripts would share the origin of your account. Use isolated subdomains for full replay instead.").font(.caption).foregroundStyle(.orange)
+                    }
                 }
                 HStack {
                     Button(model.sharingBusy ? "Applying…" : "Apply & verify access", systemImage: "checkmark.shield") {
@@ -93,33 +70,30 @@ struct PrivateSharingSection: View {
                         .disabled(model.needsTailscale && !model.tailscaleInstalled)
                     if model.sharingBusy { ProgressView().controlSize(.small) }
                     Spacer()
-                    Button("Tailscale & network guide", systemImage: "book") { guide = true }
-                        .accessibilityIdentifier("network.guide")
+                    if model.interfaces.contains(where: \.tailnet) {
+                        Button("Tailscale setup guide", systemImage: "book") { guide = true }
+                            .accessibilityIdentifier("network.guide")
+                    }
                 }
                 if let message = model.sharingMessage { Text(message).foregroundStyle(.secondary) }
                 if let error = model.sharingError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 if let approval = model.tailscaleApprovalURL { Link("Approve in Tailscale, then Apply again", destination: approval) }
-                if !model.networkURLs.isEmpty {
-                    Divider()
-                    Text("Connect another device").font(.headline)
-                    ForEach(model.networkURLs, id: \.self) { url in
-                        HStack {
-                            Link(url.absoluteString, destination: url).textSelection(.enabled)
-                            Spacer()
-                            Button("Show QR code", systemImage: "qrcode") { selectedAddress = url }
-                        }
-                    }
-                    Text("Scan with your iPhone’s Camera. ArchiveBox opens and fills in the address automatically.").font(.caption).foregroundStyle(.secondary)
+                if !model.sharingBusy && model.ready {
+                    ConnectionAddresses(urls: model.connectionURLs, interfaces: model.interfaces)
                 }
             }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
         } label: { Label("Network access", systemImage: "network") }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshTailscaleAvailability()
+            model.refreshDetails()
         }
         .confirmationDialog("Make this archive reachable from the internet?", isPresented: $confirmInternet) {
             Button("Enable public HTTPS with Funnel", role: .destructive) { model.setInternetAccess(true) }
             Button("Cancel", role: .cancel) { }
         } message: { Text("ArchiveBox will turn on HTTPS, configure Tailscale Funnel, and verify the public address. Anyone can reach that address; public snapshots and the public index may be visible without signing in. Localhost, LAN and private Tailscale access stay available according to your settings. No domain or commands are needed.") }
+        .sheet(isPresented: $discovery) {
+            ServerDiscoveryView { NSWorkspace.shared.open($0) }
+        }
         .sheet(isPresented: $guide) {
             TailscaleGuide(role: .server,
                 sharingAvailable: model.tailscaleInstalled,
@@ -130,14 +104,7 @@ struct PrivateSharingSection: View {
                 })
         }
         .sheet(isPresented: $certificateSetup) { CertificateSetup(model: model) }
-        .sheet(item: Binding(get: { selectedAddress.map(AddressSelection.init) }, set: { selectedAddress = $0?.url })) { item in
-            VStack(alignment: .leading, spacing: 20) {
-                ConnectionCode(server: item.url, apiKey: model.qrAPIKey, isVisible: model.settingsVisible)
-                Button("Done") { selectedAddress = nil }
-            }.padding(30).frame(width: 440)
-        }
     }
-    private struct AddressSelection: Identifiable { let url: URL; var id: String { url.absoluteString } }
 }
 
 private struct CertificateSetup: View {

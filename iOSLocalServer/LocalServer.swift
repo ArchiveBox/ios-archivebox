@@ -39,6 +39,32 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     private(set) var webView: WKWebView?
     private var listener: NWListener?
     private var sockets: NWListener?
+    private var sharedListeners: [NWListener] = []
+    private let bonjour = ArchiveBoxBonjour()
+    struct SharingOptions {
+        var any = UserDefaults.standard.bool(forKey: "localServerAny")
+        var lan = UserDefaults.standard.object(forKey: "localServerLAN") as? Bool ?? true
+        var tailnet = UserDefaults.standard.object(forKey: "localServerTailnet") as? Bool ?? true
+        var custom = UserDefaults.standard.string(forKey: "localServerAddresses")
+        var port = UserDefaults.standard.object(forKey: "localServerPublicPort") as? Int ?? 5797
+
+        func save() {
+            let defaults = UserDefaults.standard
+            defaults.set(any, forKey: "localServerAny")
+            defaults.set(lan, forKey: "localServerLAN")
+            defaults.set(tailnet, forKey: "localServerTailnet")
+            defaults.set(custom, forKey: "localServerAddresses")
+            defaults.set(port, forKey: "localServerPublicPort")
+        }
+    }
+    var sharingOptions = SharingOptions()
+    private var sharedClients: [ObjectIdentifier: NWConnection] = [:]
+    private var networkCheck: Task<Void, Never>?
+    private(set) var sharedURLs: [URL] = []
+    private(set) var sharing = false
+    private(set) var sharingError: String?
+    private(set) var interfaces: [ServerInterface] = []
+    private var allowedAddresses = Set<String>()
     @ObservationIgnored private var connections: [ObjectIdentifier: NWConnection] = [:]
     private var pending: [String: NWConnection] = [:]
     private var control: NWConnection?
@@ -208,7 +234,9 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
             }
             let wsPort = try await listen(ws)
             try Task.checkCancellation()
-            options = ["origin": Self.address, "password": password, "secret": secret,
+            interfaces = ServerInterface.current()
+            allowedAddresses = Set(interfaces.map(\.address))
+            options = ["origin": Self.address, "hosts": Array(allowedAddresses), "password": password, "secret": secret,
                        "endpoint": "ws://127.0.0.1:\(wsPort)/", "fresh": fresh,
                        "imageSize": try image.resourceValues(forKeys: [.fileSizeKey]).fileSize!,
                        "diskSize": Self.diskSize, "identity": pin.digest]
@@ -259,6 +287,9 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         }
         if let token = data["token"] as? String, data["ready"] as? Bool == true {
             running = true
+            // The bridge and its administrator are ready. Only the HTTP
+            // sockets may be shared; the VM control socket stays on loopback.
+            Task { await self.share() }
             // Each dev image is about 1 GB. Retire only prior downloadable
             // system images after the replacement passes its health check.
             // The user's writable archivebox.img is independent of these.
@@ -287,6 +318,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         options = [:]
         startup?.resume(throwing: ArchiveBoxError.message(message))
         startup = nil
+        stopSharing()
         listener?.cancel(); listener = nil
         sockets?.cancel(); sockets = nil
         connections.values.forEach { $0.cancel() }
@@ -299,9 +331,98 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
         if notify { onExit?(message) }
     }
 
-    private static func bind(port: UInt16 = 0, webSocket: Bool = false) throws -> NWListener {
+    private func stopSharing() {
+        networkCheck?.cancel(); networkCheck = nil
+        bonjour.publish([], interfaces: [])
+        sharedListeners.forEach { $0.cancel() }
+        sharedListeners.removeAll()
+        for client in sharedClients.values { client.cancel() }
+        sharedClients.removeAll()
+        sharedURLs = []
+        sharingError = nil
+    }
+
+    func share(apply: Bool = false) async {
+        guard running, !sharing else { return }
+        sharing = true
+        defer { sharing = false }
+        // A Wi-Fi change must never apply a partially edited address or
+        // enable Any before the user presses Apply.
+        let saved = apply ? sharingOptions : SharingOptions()
+        let port = saved.port
+        stopSharing()
+        interfaces = ServerInterface.current()
+        do {
+            guard (1024...65535).contains(port) else {
+                throw ArchiveBoxError.message("Choose a listen port between 1024 and 65535.")
+            }
+            let selected = try ServerInterface.selected(interfaces, any: saved.any, lan: saved.lan,
+                                                        tailnet: saved.tailnet, custom: saved.custom)
+            var verified = Set<UInt32>()
+            for host in selected {
+                // The guest's exact Django host allowlist is fixed at boot.
+                guard allowedAddresses.contains(host.address) else {
+                    sharingError = "Restart ArchiveBox to use \(host.address)."
+                    continue
+                }
+                let url = URL(string: "http://\(host.host):\(port)")!
+                do {
+                    let server = try Self.bind(port: UInt16(port), address: host.address)
+                    sharedListeners.append(server)
+                    server.newConnectionHandler = { [weak self, weak server] client in
+                        Task { @MainActor in
+                            guard let self, let server, self.sharedListeners.contains(where: { $0 === server }),
+                                  self.sharedClients.count < 32 else {
+                                client.cancel(); return
+                            }
+                            self.sharedClients[ObjectIdentifier(client)] = client
+                            self.accept(client)
+                        }
+                    }
+                    do {
+                        _ = try await listen(server)
+                        guard running else { return }
+                        // Some VPNs cannot reach the local tunnel's own IPv6
+                        // address. Validate one endpoint per adapter and keep
+                        // the other family listening for remote clients.
+                        if !verified.contains(host.index) {
+                            _ = try await ArchiveBoxClient().discoverServer(url.absoluteString)
+                            verified.insert(host.index)
+                        }
+                        guard running else { return }
+                        sharedURLs.append(url)
+                    } catch {
+                        server.cancel()
+                        sharedListeners.removeAll { $0 === server }
+                        throw error
+                    }
+                } catch {
+                    guard running else { return }
+                    sharingError = "\(host.address) · \(error.localizedDescription)"
+                }
+            }
+            bonjour.publish(sharedURLs, interfaces: selected)
+            if apply { saved.save() }
+        } catch {
+            sharingError = error.localizedDescription
+        }
+        // Withdraw and rebind when Wi-Fi or VPN changes, even off-screen.
+        networkCheck = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard let self else { return }
+                if ServerInterface.current() != self.interfaces {
+                    self.networkCheck = nil
+                    await self.share()
+                    return
+                }
+            }
+        }
+    }
+
+    private static func bind(port: UInt16 = 0, webSocket: Bool = false, address: String = "127.0.0.1") throws -> NWListener {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: port)!)
         if webSocket {
             let ws = NWProtocolWebSocket.Options()
             ws.autoReplyPing = true
@@ -317,6 +438,9 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
                 case .ready:
                     listener.stateUpdateHandler = nil
                     continuation.resume(returning: listener.port!.rawValue)
+                case .cancelled:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: CancellationError())
                 case .failed(let error), .waiting(let error):
                     listener.stateUpdateHandler = nil
                     continuation.resume(throwing: error)
@@ -328,7 +452,10 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
     }
 
     private func accept(_ client: NWConnection) {
-        guard let control, pending.count < 64 else { client.cancel(); return }
+        guard let control, pending.count < 64 else {
+            sharedClients.removeValue(forKey: ObjectIdentifier(client))
+            client.cancel(); return
+        }
         let id = UUID().uuidString
         pending[id] = client
         Task {
@@ -336,7 +463,10 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
                 try await control.sendText(id)
                 try await Task.sleep(for: .seconds(10))
             } catch {}
-            pending.removeValue(forKey: id)?.cancel()
+            if let expired = pending.removeValue(forKey: id) {
+                sharedClients.removeValue(forKey: ObjectIdentifier(expired))
+                expired.cancel()
+            }
         }
     }
 
@@ -361,6 +491,7 @@ final class LocalServer: NSObject, WKNavigationDelegate, WKScriptMessageHandler 
                 _ = try await socket.message()
             case "http":
                 guard fields.count == 3, let client = pending.removeValue(forKey: fields[2]) else { return }
+                defer { sharedClients.removeValue(forKey: ObjectIdentifier(client)) }
                 client.start(queue: .global())
                 try await socket.forward(client, outbound: false)
             case "dns":
@@ -573,6 +704,27 @@ struct LocalServerPage: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+private struct LocalNetworkAccess: View {
+    @Bindable var server: LocalServer
+    @State private var guide = false
+    var body: some View {
+        NetworkAccessRow(interfaces: server.interfaces, any: $server.sharingOptions.any,
+                         lan: $server.sharingOptions.lan, tailnet: $server.sharingOptions.tailnet,
+                         custom: $server.sharingOptions.custom) { guide = true }
+            .disabled(server.sharing)
+            .sheet(isPresented: $guide) { TailscaleGuide(role: .server) }
+        HStack {
+            TextField("Port", value: $server.sharingOptions.port, format: .number.grouping(.never))
+                .keyboardType(.numberPad).textFieldStyle(.roundedBorder).frame(width: 84)
+            Button("Apply & verify access") { Task { await server.share(apply: true) } }
+                .buttonStyle(.borderless)
+            if server.sharing { ProgressView() }
+        }.disabled(server.sharing)
+        if let error = server.sharingError { Text(error).foregroundStyle(.red) }
+        ConnectionAddresses(urls: server.sharedURLs, interfaces: server.interfaces)
+    }
+}
+
 struct LocalServerSection: View {
     @Bindable var model: SettingsModel
     @State private var password = ""
@@ -583,6 +735,7 @@ struct LocalServerSection: View {
                 LocalServerProgress(local: model.localServer)
             } else if model.showLocalServer && model.localServer.running && model.usingLocalServer && model.verifiedServer != nil {
                 Label("Running on this device", systemImage: "checkmark.circle")
+                LocalNetworkAccess(server: model.localServer)
             } else if model.showLocalServer {
                 if !LocalServer.installed {
                     LabeledContent("Administrator", value: "admin")

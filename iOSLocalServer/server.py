@@ -139,8 +139,9 @@ def personalize():
     # A pinned loopback URL would send a second device back to itself.
     # Only the native app can open listeners. Keep Django’s host allowlist
     # exact and let same-origin CSRF checks run for each distinct address.
-    from ipaddress import IPv4Address
-    hosts = [str(IPv4Address(ip)) for ip in addresses.split(",") if ip]
+    from ipaddress import ip_address
+    # Django validates IPv6 Host headers with their URL brackets.
+    hosts = [f"[{ip}]" if ip.version == 6 else str(ip) for ip in map(ip_address, filter(None, addresses.split(",")))]
     settings.ALLOWED_HOSTS = ["127.0.0.1", *hosts]
     os.environ["ALLOWED_HOSTS"] = ",".join(settings.ALLOWED_HOSTS)
     os.environ["BASE_URL"] = "" if hosts else origin

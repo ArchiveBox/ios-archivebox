@@ -100,7 +100,6 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         #endif
         XCTAssertTrue(choices["Localhost"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(choices[remote].exists)
-        capture("servers", app: app)
         press(choices["Localhost"])
         XCTAssertTrue(picker.wait(for: \.label, toEqual: "Localhost", timeout: 10))
         // Reopening the app must restore the active server without forgetting the other one.
@@ -110,6 +109,13 @@ final class ArchiveBoxScreenshotTests: XCTestCase {
         XCTAssertTrue(picker.wait(for: \.label, toEqual: "Localhost", timeout: 10))
         press(picker)
         XCTAssertTrue(choices[remote].waitForExistence(timeout: 5))
+        XCTAssertTrue(choices["Localhost"].exists)
+        // First connection can request notification access over the menu.
+        // Capture the restored selection after that interaction has finished.
+        #if os(iOS)
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        #endif
+        capture("servers", app: app)
         press(choices[remote])
         XCTAssertTrue(picker.wait(for: \.label, toEqual: remoteHost, timeout: 10))
         openScreen("settings", app: app)

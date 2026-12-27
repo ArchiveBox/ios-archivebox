@@ -166,7 +166,7 @@ struct SetupGuide: View {
             detail("1. Set up ArchiveBox", icon: "desktopcomputer",
                    "Extract the ZIP, open ArchiveBox.exe and choose Set up on this PC. Create your administrator account.")
             detail("2. Connect your devices", icon: "network",
-                   "In Settings, turn on Allow access from users on my Tailscale network. Connect this device to the same network and enter your PC’s Tailscale address.")
+                   "On the PC, open Settings → Network access. Allow access on your local network or Tailscale, then choose Show QR code. Scan it with your phone’s camera to fill in the address.")
             networkAdvice
         }
     }
@@ -195,7 +195,7 @@ struct SetupGuide: View {
                 .foregroundStyle(.secondary)
             #endif
             detail("Using an iPhone, iPad, or another Mac?", icon: "network",
-                   "In ArchiveBox Server’s Settings, choose Connect my devices. Then keep Tailscale connected on your iPhone and choose Find a server here. On the same Wi-Fi, the server’s private address appears automatically. You can also scan the code shown on the Mac.")
+                   "On the Mac, open ArchiveBox Server → Settings → Network access. Choose Local network or Tailscale, then Apply & verify access. Scan the guest QR code with your phone or select the Mac in Available servers.")
             Button("Find my server", systemImage: "magnifyingglass") { discovery = true }
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("setup.findMac")
             networkAdvice
@@ -255,7 +255,8 @@ struct SetupGuide: View {
     private var networkAdvice: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Connecting from another device", systemImage: "wifi").font(.headline)
-            Text("Keep the server computer awake and reachable. A localhost address only works on the computer running the server. On your iPhone or another computer, use its network or VPN address instead; network setup may be needed first.")
+            Text("Keep the computer that stores your archive awake so it can receive pages. Use the same Wi-Fi at home. For access away from home, install Tailscale on both devices and sign in with the same account.")
+            TailscaleLinks()
             Button("Tailscale & network guide", systemImage: "network.badge.shield.half.filled") { networkGuide = true }
                 .accessibilityIdentifier("network.guide")
         }

@@ -46,20 +46,22 @@ public struct ConnectionCode: View {
     private let adminWarning = "This signs a mobile device in using your admin account. Do not share with anyone else: they will be able to control your server."
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Connect your iPhone").font(compact ? .caption.bold() : .headline)
+            Text("Connect your phone").font(compact ? .caption.bold() : .headline)
             if !compact {
-                Text("Scan with your iPhone’s Camera to connect in ArchiveBox. Keep Tailscale connected on both devices.")
+                Text("Scan with your phone’s camera to open this address in ArchiveBox.")
             }
-            Menu {
-                Button("Guest QR code", systemImage: "person.crop.circle") { adminQRExpiresAt = nil }
-                Button("Show admin QR code", systemImage: "exclamationmark.shield") {
-                    adminQRExpiresAt = Date().addingTimeInterval(60)
-                }.disabled(!hasAdminKey)
-            } label: {
-                Label(showingAdminQR ? "Admin QR code" : "Guest QR code",
-                      systemImage: showingAdminQR ? "exclamationmark.shield" : "person.crop.circle")
+            if hasAdminKey {
+                Menu {
+                    Button("Guest QR code", systemImage: "person.crop.circle") { adminQRExpiresAt = nil }
+                    Button("Show admin QR code", systemImage: "exclamationmark.shield") {
+                        adminQRExpiresAt = Date().addingTimeInterval(60)
+                    }
+                } label: {
+                    Label(showingAdminQR ? "Admin QR code" : "Guest QR code",
+                          systemImage: showingAdminQR ? "exclamationmark.shield" : "person.crop.circle")
+                }
+                .accessibilityIdentifier("connection.qrMode")
             }
-            .accessibilityIdentifier("connection.qrMode")
             if showingAdminQR {
                 Text("Scanning this code signs a mobile device in using your admin account. Do not share with anyone else: they will be able to control your server.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -78,10 +80,12 @@ public struct ConnectionCode: View {
                 ShareLink(item: ConnectionLink.make(server: server)) {
                     Label("Link phone to this server as a guest", systemImage: "person.crop.circle")
                 }
-                Button("Link phone to this server as an admin", systemImage: "exclamationmark.shield") {
-                    adminQRExpiresAt = nil
-                    showingAdminShare = true
-                }.disabled(!hasAdminKey)
+                if hasAdminKey {
+                    Button("Link phone to this server as an admin", systemImage: "exclamationmark.shield") {
+                        adminQRExpiresAt = nil
+                        showingAdminShare = true
+                    }
+                }
             } label: {
                 Text("Send an instant-login link to your phone").fixedSize(horizontal: false, vertical: true)
             }

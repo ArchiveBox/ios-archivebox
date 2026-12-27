@@ -39,7 +39,13 @@ struct LocalServerSection: View {
                             Text("First time here? Create an administrator account in ArchiveBox Server, then come back to sign in.")
                                 .foregroundStyle(.secondary)
                         }
-                        Button("Open ArchiveBox Server Settings") { NSWorkspace.shared.open(app) }
+                        Button(signedIn ? "Allow access from other devices" : "Open ArchiveBox Server Settings", systemImage: signedIn ? "network" : "gearshape") {
+                            NSWorkspace.shared.open(app)
+                        }
+                        if signedIn {
+                            Text("To save pages from your phone to this Mac, choose Network access in ArchiveBox Server settings.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 } else {
                     Text("A helper app called ArchiveBox Server saves your pages in the background, even when you close ArchiveBox.")

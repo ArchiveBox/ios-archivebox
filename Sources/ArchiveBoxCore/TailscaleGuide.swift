@@ -33,9 +33,9 @@ public struct TailscaleGuide: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Label("Your archive, within reach", systemImage: "network.badge.shield.half.filled")
+                    Label("Network access", systemImage: "network.badge.shield.half.filled")
                         .font(.largeTitle.bold())
-                    Text(role == .server ? "Choose who can reach this server. ArchiveBox accounts still control who can manage it." : "Connect your devices to the computer that keeps your archive. Tailscale makes a private network, called a tailnet, even when you’re away from home.")
+                    Text(role == .server ? "Choose how other devices can open the archive stored here." : "To save pages to the same archive from several devices, connect them to the device that stores it. ArchiveBox calls this device the server.")
                         .foregroundStyle(.secondary)
                     diagram
                     if role == .client { clientSteps }
@@ -89,13 +89,14 @@ public struct TailscaleGuide: View {
 
     private var clientSteps: some View {
         VStack(alignment: .leading, spacing: 18) {
-            step(1, "Join the server’s network", "For a private server, install Tailscale on this device, sign in to the server’s tailnet, and turn on the connection. Accept the VPN permission when asked. A public HTTPS server does not need Tailscale on your device.", icon: "person.2")
-            tailscaleLinks
-            Text("The Mac server app can connect directly at its Tailscale IP and port. An http:// address is fine here: Tailscale encrypts the connection. HTTPS is optional.").font(.subheadline).foregroundStyle(.secondary)
-            step(2, "Find your archive", "Search nearby computers, or paste the address from ArchiveBox Server’s Connection settings. Stay connected to Tailscale when using a private tailnet address.", icon: "magnifyingglass")
+            step(1, "Allow access from other devices", "On the device that stores your archive, open Settings → Network access. Choose Local network for the same Wi-Fi, or Tailscale for access away from home.", icon: "wifi")
+            Text("For Tailscale, sign in with the same account on both devices. Allow the VPN connection so Tailscale can send pages privately between them.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            TailscaleLinks()
+            step(2, "Choose your archive", "Select the device from the list. On a phone, you can also scan its guest QR code with the camera to fill in the address.", icon: "magnifyingglass")
             Button("Find ArchiveBox servers", systemImage: "network") { discovery = true }
                 .buttonStyle(.borderedProminent).accessibilityIdentifier("network.discover")
-            step(3, "Sign in once", "Select your server, choose Get Key, and sign in to ArchiveBox. Create an API key and paste it into Settings. Tailscale connects the devices; your ArchiveBox key gives you access to the archive.", icon: "key")
+            step(3, "Sign in to ArchiveBox", "Choose Get Key and sign in. The key lets this app save pages to your archive.", icon: "key")
         }
     }
 
@@ -115,6 +116,21 @@ public struct TailscaleGuide: View {
                     }.padding().background(.quaternary.opacity(audience == option ? 1 : 0.35), in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain).accessibilityIdentifier("network.audience.\(option)")
             }
+            if audience != .internet {
+                Text(audience == .lan
+                     ? "Connect both devices to the same Wi-Fi. In Network access, choose Local network, then Apply & verify access."
+                     : "Sign in to Tailscale on both devices so you can reach your archive away from home. In Network access, choose Tailscale, then Apply & verify access.")
+                if audience == .tailnet { TailscaleLinks() }
+                Text("Scan the guest QR code on your phone, or choose this device in Available servers.")
+                DisclosureGroup("Advanced") { advancedSteps }
+            } else {
+                advancedSteps
+            }
+        }
+    }
+
+    private var advancedSteps: some View {
+        VStack(alignment: .leading, spacing: 16) {
             if audience != .lan {
                 Toggle("Full replay with isolated subdomains", isOn: $fullReplay)
                     .accessibilityIdentifier("network.fullReplay")
@@ -123,7 +139,7 @@ public struct TailscaleGuide: View {
             }
             if audience != .lan {
                 step(1, "Connect Tailscale on the server", "Install and open Tailscale on the computer running ArchiveBox. Sign in and confirm it says Connected. Keep that computer awake.", icon: "network")
-                tailscaleLinks
+                TailscaleLinks()
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
             }
             if audience == .lan || fullReplay { wildcardSteps } else { simpleSteps }
@@ -239,15 +255,6 @@ public struct TailscaleGuide: View {
             Text("5797 for ArchiveBox Server.app, Docker, or Python. Commands run on the server computer. On a Mac, if tailscale isn’t in PATH, use /Applications/Tailscale.app/Contents/MacOS/Tailscale.").font(.caption).foregroundStyle(.secondary)
         }
     }
-    private var tailscaleLinks: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { Link("Install Tailscale ↗", destination: URL(string: "https://tailscale.com/download")!); Spacer(); openTailscale }
-            VStack(alignment: .leading) { Link("Install Tailscale ↗", destination: URL(string: "https://tailscale.com/download")!); openTailscale }
-        }
-    }
-    private var openTailscale: some View {
-        Link("Open Tailscale", destination: URL(string: "tailscale://")!)
-    }
     private func audienceDescription(_ value: Audience) -> String {
         switch value {
         case .tailnet: "Private access at home or away. Install Tailscale on each device."
@@ -305,6 +312,39 @@ public struct TailscaleGuide: View {
     }
 }
 
+public struct TailscaleLinks: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var installed = false
+    @State private var connected = false
+    public init() {}
+    public var body: some View {
+        HStack {
+            if connected {
+                Label("Tailscale connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if installed {
+                Link("Open Tailscale", destination: URL(string: "tailscale://")!)
+            } else {
+                Link("Install Tailscale", destination: URL(string: "https://tailscale.com/download/" + platform)!)
+            }
+            Spacer()
+            Link("Setup guide", destination: URL(string: "https://tailscale.com/docs/install/" + platform)!)
+        }.buttonStyle(.borderless)
+        .task(id: phase) {
+            #if os(macOS)
+            installed = TailscaleNetwork.executable != nil
+            connected = installed ? (try? await TailscaleNetwork.read()) != nil : false
+            #else
+            installed = UIApplication.shared.canOpenURL(URL(string: "tailscale://")!)
+            #endif
+        }
+    }
+    #if os(macOS)
+    private let platform = "mac"
+    #else
+    private let platform = "ios"
+    #endif
+}
+
 public struct ServerDiscoveryView: View {
     @State private var model = ServerDiscovery()
     @State private var extraHosts = ""
@@ -315,8 +355,9 @@ public struct ServerDiscoveryView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Find your archive", systemImage: "network").font(.title2.bold())
-                    Text("Search this device, nearby computers and available Tailscale devices. We check the ArchiveBox API without sending your API key.")
+                    Label("Find ArchiveBox servers", systemImage: "network").font(.title2.bold())
+                    TailscaleLinks()
+                    Text("Choose the device that stores your archive. Use the same Wi-Fi nearby, or sign in to Tailscale on both devices when away from home.")
                     HStack {
                         Button(model.running ? "Stop search" : "Search again", systemImage: model.running ? "stop.circle" : "arrow.clockwise") {
                             if model.running { model.stop() } else { model.start(extraHosts: extraHosts) }
@@ -334,9 +375,9 @@ public struct ServerDiscoveryView: View {
                             }.padding(.vertical, 4)
                         }.accessibilityIdentifier("discovery.result")
                     }
-                    if model.results.isEmpty { Text(model.running ? "Looking for servers…" : "No servers found. Enter an address below, or check the network guide.").foregroundStyle(.secondary) }
+                    if model.results.isEmpty { Text(model.running ? "Looking for servers…" : "Keep the other device awake and allow access in Network access, then choose Search again.").foregroundStyle(.secondary) }
                 }
-                Section("Check specific devices or addresses") {
+                DisclosureGroup("Advanced") {
                     TextField("Names, URLs, or Tailscale status JSON", text: $extraHosts, axis: .vertical)
                         .lineLimit(3...6).autocorrectionDisabled()
                         #if os(iOS)
@@ -345,8 +386,7 @@ public struct ServerDiscoveryView: View {
                         .accessibilityIdentifier("discovery.hosts")
                     Text("Copy device DNS names from Tailscale (one per line), or paste tailscale status --json from a Mac. Include the full URL for a custom domain or port. Your list stays on this device and is not saved.").font(.caption)
                     Button("Search these and nearby devices") { model.start(extraHosts: extraHosts) }
-                }
-                Section("Search coverage") {
+
                     ForEach(model.notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 }
             }

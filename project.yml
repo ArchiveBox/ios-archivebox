@@ -54,6 +54,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
+        LSApplicationQueriesSchemes: [tailscale]
         CFBundleURLTypes:
           - CFBundleURLName: io.archivebox.navigation
             CFBundleURLSchemes: [archivebox]
@@ -436,6 +437,8 @@ schemes:
       environmentVariables:
         ARCHIVEBOX_TEST_SERVER: '$(ARCHIVEBOX_TEST_SERVER)'
         ARCHIVEBOX_TEST_TOKEN: '$(ARCHIVEBOX_TEST_TOKEN)'
+        ARCHIVEBOX_TEST_SECOND_SERVER: '$(ARCHIVEBOX_TEST_SECOND_SERVER)'
+        ARCHIVEBOX_TEST_SECOND_TOKEN: '$(ARCHIVEBOX_TEST_SECOND_TOKEN)'
   ArchiveBoxMacScreenshots:
     build:
       targets:
@@ -447,3 +450,5 @@ schemes:
         ARCHIVEBOX_MAC_CAPTURE: '$(ARCHIVEBOX_MAC_CAPTURE)'
         ARCHIVEBOX_TEST_SERVER: '$(ARCHIVEBOX_TEST_SERVER)'
         ARCHIVEBOX_TEST_TOKEN: '$(ARCHIVEBOX_TEST_TOKEN)'
+        ARCHIVEBOX_TEST_SECOND_SERVER: '$(ARCHIVEBOX_TEST_SECOND_SERVER)'
+        ARCHIVEBOX_TEST_SECOND_TOKEN: '$(ARCHIVEBOX_TEST_SECOND_TOKEN)'

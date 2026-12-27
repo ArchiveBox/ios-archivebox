@@ -61,6 +61,16 @@
             value = "$(ARCHIVEBOX_TEST_TOKEN)"
             isEnabled = "YES">
          </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "ARCHIVEBOX_TEST_SECOND_SERVER"
+            value = "$(ARCHIVEBOX_TEST_SECOND_SERVER)"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "ARCHIVEBOX_TEST_SECOND_TOKEN"
+            value = "$(ARCHIVEBOX_TEST_SECOND_TOKEN)"
+            isEnabled = "YES">
+         </EnvironmentVariable>
       </EnvironmentVariables>
       <Testables>
          <TestableReference

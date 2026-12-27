@@ -1,0 +1,40 @@
+.github/workflows/screenshots.yml
+  s_8506f496baed7a::t_0739b188df201f 289,296-298,301-304,306-307,313-314,319
+.github/workflows/pages.yml
+  s_8506f496baed7a::t_0739b188df201f 45
+.github/pages/artifacts.py
+  s_8506f496baed7a::t_0739b188df201f 23,64
+scripts/capture-app-screenshots.sh
+  s_8506f496baed7a::t_0739b188df201f 195,209-211,213
+scripts/build-screenshot-gallery.py
+  s_8506f496baed7a::t_0739b188df201f 57-61,77-79
+  s_23acbe2bbd9768::t_d967490e10dbe3 27,80-81,93
+ScreenshotTests/ArchiveBoxScreenshotTests.swift
+  s_23acbe2bbd9768::t_eed7151914f554 7,235-237,240-250
+scripts/restore-site-screenshots.py
+  s_23acbe2bbd9768::t_2ea897794080f1 26-27,29-30,35,38,40,44,54-57,64,78,86,88,91-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff7bbe3054f3e6db35c79983e4085aa80f947854",
+  "prompts": {},
+  "sessions": {
+    "s_23acbe2bbd9768": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b0da-653f-7ba0-a214-ca0bf3b72b6e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_8506f496baed7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a242ac-7291-70a3-93b9-db0f7ceca510",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

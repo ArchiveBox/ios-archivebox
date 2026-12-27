@@ -1,0 +1,72 @@
+ServerApp/Tests/ReplayFormatsAcceptance.swift
+  s_557010352b5004::t_b579d442876db5 13-14
+Sources/ArchiveBoxCore/NetworkAccessRow.swift
+  s_557010352b5004::t_8951812740c489 1-22,25-45,47-75,84-87,89-91
+  s_557010352b5004::t_f40dc2090dc48c 23-24,46,76-83,88
+Tests/ArchiveBoxCoreTests/AddressTests.swift
+  s_557010352b5004::t_e20cb168a2e79f 5-19
+App/ArchiveBoxIntents.swift
+  s_557010352b5004::t_49f9f7dbd90b0a 107
+App/ConnectionScanner.swift
+  s_557010352b5004::t_9908b835f9e813 1-143
+App/Info.plist
+  s_557010352b5004::t_46cdd07736751d 55-56
+App/MainView.swift
+  s_557010352b5004::t_26435a72bdc945 21,201,203,205-206,209-210,212,215,255,261,779
+App/SettingsView.swift
+  s_557010352b5004::t_52ecdc780c4100 12,112-130,202,426,446-456,492,495,585-600,645-646,648-649,668,677,726-730,798-800,961,984
+ArchiveBox.xcodeproj/project.pbxproj
+  s_557010352b5004::t_8738712062ff6a 66,81,232,440,1112,1167
+MacApp/ArchiveBoxDirect.entitlements
+  s_557010352b5004::t_332dfd3a077c16 4-5
+MacApp/ArchiveBoxMac.entitlements
+  s_557010352b5004::t_a1c2c312789ab7 5-6,9-10
+MacApp/Info.plist
+  s_557010352b5004::t_82494633676e5a 53-54
+SafariWebExtension/SafariWebExtensionHandler.swift
+  s_557010352b5004::t_04270b2fc7c61b 5,7-10,19-26
+ServerApp/Sources/NetworkAccess.swift
+  s_557010352b5004::t_e2971a973ca100 12-15,48-49
+ServerApp/Sources/Runtime.swift
+  s_557010352b5004::t_1e0dfd0cb6b9fc 21-23,207,237
+ServerApp/Sources/SettingsModel.swift
+  s_557010352b5004::t_f74863e6a99d96 28,51,54-65,130-132,265,268-272,284,301,306-309,480,516-524,526,619,656-663,682,699-706,711,733,735
+ServerApp/Sources/TailscaleSetup.swift
+  s_557010352b5004::t_db9739fb24ab8d 7,14-24,27-48,50-51,53-61,73-76,81-82,88,94-96
+ServerApp/Tests/ConnectionCodeAcceptance.swift
+  s_557010352b5004::t_b98153a4810327 16
+ShareExtension/ShareModel.swift
+  s_557010352b5004::t_07efb12be8cd09 129-131,178-179
+ShareExtension/ShareView.swift
+  s_557010352b5004::t_1fd7e18fc5837f 210,387-388,393-406
+Sources/ArchiveBoxCore/ArchiveBoxClient.swift
+  s_557010352b5004::t_cf0f14075aa841 21,28-79,168,179,188,212,245,285
+Sources/ArchiveBoxCore/ConfigurationStore.swift
+  s_557010352b5004::t_aa4e599747cf0a 10-16,19-20,23-26,34,37,43,51-52,99-101
+Sources/ArchiveBoxCore/ConnectionLink.swift
+  s_557010352b5004::t_f5c826cd231629 6-7,11-12,14-19,22-26,29,31,35-38,40-46,50-63,65,67-81,85-108,110-111,114,117,120
+Sources/ArchiveBoxCore/ServerInterface.swift
+  s_557010352b5004::t_f63feff5481f4c 1-130
+Tests/ArchiveBoxCoreTests/ConnectionCodeTests.swift
+  s_557010352b5004::t_bc14ddb8b5c24e 7,9-13,19,22,24
+iOSLocalServer/LocalServer.swift
+  s_557010352b5004::t_7aac2cbaf142ae 42-67,237-239,290-292,321,334-423,425,441-443,455-458,466-469,494,707-727,738
+project.yml
+  s_557010352b5004::t_c3a344c16ec326 78,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35b63e6a930932c161be133ea2e3f59aa641e3da",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

@@ -155,6 +155,7 @@ def personalize():
     settings.CSRF_TRUSTED_ORIGINS = [] if hosts else [origin]
     print("ARCHIVEBOX_STARTUP Loading settings…")
     config = get_config(include_machine=False)
+    machines = []
     if password:
         key = ArchiveBoxConfig.model_fields["SECRET_KEY"].get_default(call_default_factory=True)
     else:
@@ -175,6 +176,9 @@ def personalize():
                 key = machine.config.get("SECRET_KEY")
         if not key:
             raise RuntimeError("Missing collection signing key")
+    # Discard the build VM's public identity. Machine.current creates a
+    # per-collection ID when this device first opens a new or older database.
+    settings.ARCHIVEBOX_COLLECTION_ID = next((row["_COLLECTION_ID"] for row in machines if row.get("_COLLECTION_ID")), None)
     settings.SECRET_KEY = config.SECRET_KEY = key
     settings.CONFIG = django.CONFIG = config
     cipher = hashlib.sha256(f"archivebox.webhooks:{settings.SECRET_KEY}".encode()).digest()

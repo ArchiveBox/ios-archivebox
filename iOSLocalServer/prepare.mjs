@@ -3,9 +3,9 @@ import {createReadStream, createWriteStream, existsSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
-import {mkdir, copyFile, readFile, rename, writeFile} from 'node:fs/promises';
+import {mkdir, copyFile, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {gzipSync, gunzipSync} from 'node:zlib';
 
 process.chdir(import.meta.dirname);
@@ -25,21 +25,27 @@ if (!/^sha256:[a-f0-9]{64}$/.test(layerDigest)) throw Error('Invalid Unkernel la
 const cache = join(homedir(), 'Library/Caches/ArchiveBox');
 await mkdir(cache, {recursive: true});
 const bundle = join(cache, layerDigest.slice(7) + '.tar.gz');
-const sourcePath = existsSync(bundle) ? bundle : bundle + '.partial';
-if (sourcePath !== bundle) {
-    const repository = 'archivebox/archivebox-unkernel';
-    const auth = await fetch('https://ghcr.io/token?service=ghcr.io&scope=repository:' + repository + ':pull');
-    if (!auth.ok) throw Error('Unkernel registry authorization failed: ' + auth.status);
-    const {token} = await auth.json();
-    const response = await fetch('https://ghcr.io/v2/' + repository + '/blobs/' + layerDigest,
-        {headers: {Authorization: 'Bearer ' + token}});
-    if (!response.ok) throw Error('Unkernel layer download failed: ' + response.status);
-    await pipeline(response.body, createWriteStream(sourcePath));
+// iOS and Android share this cache. Publish only a fully verified layer,
+// and never rename or clean up another concurrent download's temporary file.
+const sourcePath = existsSync(bundle) ? bundle : `${bundle}.${randomUUID()}.partial`;
+try {
+    if (sourcePath !== bundle) {
+        const repository = 'archivebox/archivebox-unkernel';
+        const auth = await fetch('https://ghcr.io/token?service=ghcr.io&scope=repository:' + repository + ':pull');
+        if (!auth.ok) throw Error('Unkernel registry authorization failed: ' + auth.status);
+        const {token} = await auth.json();
+        const response = await fetch('https://ghcr.io/v2/' + repository + '/blobs/' + layerDigest,
+            {headers: {Authorization: 'Bearer ' + token}});
+        if (!response.ok) throw Error('Unkernel layer download failed: ' + response.status);
+        await pipeline(response.body, createWriteStream(sourcePath));
+    }
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(sourcePath)) hash.update(chunk);
+    if ('sha256:' + hash.digest('hex') !== layerDigest) throw Error('Unkernel layer checksum mismatch');
+    if (sourcePath !== bundle) await rename(sourcePath, bundle);
+} finally {
+    if (sourcePath !== bundle) await rm(sourcePath, {force: true});
 }
-const hash = createHash('sha256');
-for await (const chunk of createReadStream(sourcePath)) hash.update(chunk);
-if ('sha256:' + hash.digest('hex') !== layerDigest) throw Error('Unkernel layer checksum mismatch');
-if (sourcePath !== bundle) await rename(sourcePath, bundle);
 execFileSync('tar', ['-xzf', bundle, '-C', 'node_modules', 'guest/archivebox.erofs', 'guest/archivebox-index.sqlite3.gz']);
 const source = await readFile('node_modules/guest/archivebox-index.sqlite3.gz');
 if (createHash('sha256').update(source).digest('hex') !== indexDigest) {

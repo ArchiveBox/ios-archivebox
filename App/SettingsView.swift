@@ -525,12 +525,26 @@ final class SettingsModel {
         do {
             let token = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
             tokenText = token
+            // The user may have left the form open while the network changed.
+            // Check again before sending a key, without retargeting the form.
+            let saved = rememberedServers.first { $0.id == server_id }
+            var collectionID: String?
+            if let saved, saved.addresses.count > 1 {
+                // Very old servers also lack the health marker itself. A missing
+                // probe cannot authorize aliases or displace a verified pin.
+                collectionID = try? await client.collectionID(at: server)
+                guard saved.collectionID == nil || saved.collectionID == collectionID else {
+                    throw ArchiveBoxError.message("The archive at this address has changed.")
+                }
+                try Task.checkCancellation()
+                guard verifiedServer == server else { return }
+            }
             try await client.testToken(server: server, token: token)
             try Task.checkCancellation()
             NSLog("ArchiveBox connection validation %@: tokenCheck accepted", validationDiagnosticID)
             // Publish a usable connection only after its key is durable. Otherwise
             // this session works but a cold launch restores the previous saved key.
-            do { try persistConnection(acceptedToken: token) }
+            do { try persistConnection(acceptedToken: token, collectionID: collectionID) }
             catch {
                 tokenError = "The server accepted this API key, but it could not be saved securely. Try again."
                 errorMessage = error.localizedDescription
@@ -583,6 +597,9 @@ final class SettingsModel {
             // Rebuilding and decoding the full OpenAPI schema on every five-second heartbeat
             // adds avoidable work to the server while it handles normal app requests.
             if let saved = rememberedServers.first(where: { $0.id == server_id }), saved.addresses.count > 1 {
+                // A key being edited belongs to the address shown in this
+                // form, even before the archive has provided a fingerprint.
+                guard saved.collectionID != nil || tokenText.isEmpty || saved.hasAPIKey else { return }
                 let destination = try await client.resolve(saved, preferCurrent: true)
                 guard !Task.isCancelled, verifiedServer == server, !busy else { return }
                 if destination.server != server {
@@ -638,7 +655,7 @@ final class SettingsModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    private func persistConnection(acceptedToken: String? = nil) throws {
+    private func persistConnection(acceptedToken: String? = nil, collectionID: String? = nil) throws {
         guard let server = verifiedServer else { return }
         var registry = try AppEnvironment.store.load()
         let selects_destination = server_id == nil
@@ -646,7 +663,7 @@ final class SettingsModel {
             ?? registry.servers.first { $0.server == server && $0.addresses.count == 1 }
         let configuration = ServerConfiguration(id: existing?.id ?? UUID().uuidString.lowercased(),
             name: existing?.name ?? "", server: server, token: acceptedToken ?? verifiedToken ?? existing?.token ?? "", persona: persona.isEmpty ? nil : persona,
-            addresses: existing?.addresses ?? [], collectionID: existing?.collectionID)
+            addresses: existing?.addresses ?? [], collectionID: collectionID ?? existing?.collectionID)
         registry.upsert(configuration)
         registry.servers.removeAll { $0.id == configuration.id }
         registry.servers.insert(configuration, at: 0)

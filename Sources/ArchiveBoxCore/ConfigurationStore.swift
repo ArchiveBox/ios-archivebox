@@ -40,7 +40,12 @@ public struct ServerConfiguration: Codable, Sendable, Equatable, Identifiable {
     }
     public var hasAPIKey: Bool { !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    enum CodingKeys: String, CodingKey { case id, name, server, token, persona, alternatives, collectionID }
+    enum CodingKeys: String, CodingKey {
+        case id, name, server, token, persona, alternatives
+        // Match the other clients. The old collectionID field was a cookie
+        // suffix shared by some installs, so it must never authorize aliases.
+        case collectionID = "collectionId"
+    }
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(id, forKey: .id)

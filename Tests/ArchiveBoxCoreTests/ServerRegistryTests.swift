@@ -70,3 +70,16 @@ import Testing
         #expect(registry.servers == profiles)
     }
 }
+
+@Test func legacyCookieIdentifiersCannotAuthorizeSavedAlternatives() throws {
+    let original = ServerAddress.localAPI
+    let alternate = ServerAddress.localServer
+    let configuration = ServerConfiguration(server: original, token: "saved", addresses: [alternate])
+    var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(configuration)) as? [String: Any])
+    // Existing installs stored the CSRF cookie suffix in collectionID.
+    // Even a suffix that looks like a valid fingerprint is not proof.
+    fields["collectionID"] = String(repeating: "a", count: 32)
+    let saved = try JSONDecoder().decode(ServerConfiguration.self, from: JSONSerialization.data(withJSONObject: fields))
+    #expect(saved.collectionID == nil)
+    #expect(saved == configuration)
+}

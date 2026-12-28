@@ -29,23 +29,32 @@ public final class ArchiveBoxClient: Sendable {
     /// never replay a write when its response was lost after acceptance.
     public func resolve(_ configuration: ServerConfiguration, preferCurrent: Bool = false) async throws -> ServerConfiguration {
         guard configuration.addresses.count > 1 else { return configuration }
-        let expected = configuration.collectionID
+        let expected = configuration.collectionID?.wholeMatch(of: /[a-f0-9]{32}/).map { String($0.output) }
         if configuration.hasAPIKey && expected == nil {
-            throw ArchiveBoxError.message("Sign in again to verify this archive.")
-        }
-        // Probe without credentials. Private IPs can be reassigned, so an
-        // ArchiveBox response alone cannot identify a saved collection.
-        // Keep an established browser session on the same origin while
-        // healthy. Only race alternatives after that address stops working.
-        if preferCurrent, let expected, (try? await collectionID(at: configuration.server)) == expected {
+            // An older server can still authenticate at its own address.
+            // Until that login verifies the new header, keep the key there.
+            if preferCurrent { try await healthCheck(server: configuration.server) }
             return configuration
         }
-        let result = await withTaskGroup(of: (URL, String)?.self, returning: (URL, String)?.self) { group in
-            for address in configuration.addresses where !preferCurrent || address != configuration.server || expected == nil {
+        // Keep an active browser on its current origin while healthy. Probe
+        // alternatives without credentials before sending a single request.
+        if preferCurrent {
+            do {
+                let id = try await collectionID(at: configuration.server)
+                if expected == nil || expected == id { return configuration }
+            } catch { try Task.checkCancellation() }
+        }
+        typealias Match = (URL, String?)
+        let result = await withTaskGroup(of: Match?.self, returning: Match?.self) { group in
+            for address in configuration.addresses {
+                if preferCurrent && address == configuration.server { continue }
+                if configuration.server.scheme == "https" && address.scheme != "https" { continue }
                 group.addTask {
-                    guard let id = try? await self.collectionID(at: address),
-                          expected == nil || expected == id else { return nil }
-                    return (address, id)
+                    do {
+                        let id = try await self.collectionID(at: address)
+                        guard expected == nil || expected == id else { return nil }
+                        return (address, id)
+                    } catch { return nil }
                 }
             }
             for await result in group {
@@ -62,19 +71,21 @@ public final class ArchiveBoxClient: Sendable {
             token: configuration.token, persona: configuration.persona, addresses: configuration.addresses, collectionID: id)
     }
 
-    private func collectionID(at server: URL) async throws -> String? {
-        // Older servers put the collection ID in the CSRF cookie name.
-        // The session neither follows redirects nor stores cookie values.
-        var request = URLRequest(url: server.appending(path: "admin/login/"), timeoutInterval: 4)
+    /// nil means a healthy ArchiveBox predating the collection header.
+    /// Failed probes must never be confused with a successful legacy response.
+    public func collectionID(at server: URL) async throws -> String? {
+        var request = URLRequest(url: server.appending(path: "health/"), timeoutInterval: 4)
         request.httpMethod = "HEAD"
         let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-        let prefix = "archivebox_csrftoken_"
-        for part in (http.value(forHTTPHeaderField: "Set-Cookie") ?? "").split(separator: ",") {
-            let name = part.prefix { $0 != "=" }.trimmingCharacters(in: .whitespaces)
-            if name.hasPrefix(prefix), name.count > prefix.count { return String(name.dropFirst(prefix.count)) }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.value(forHTTPHeaderField: "X-ArchiveBox-Health") == "OK" else {
+            throw ArchiveBoxError.message("The server returned an invalid ArchiveBox health response.")
         }
-        return nil
+        guard let value = http.value(forHTTPHeaderField: "X-ArchiveBox-Collection") else { return nil }
+        guard value.wholeMatch(of: /[a-f0-9]{32}/) != nil else {
+            throw ArchiveBoxError.message("The server returned an invalid ArchiveBox collection ID.")
+        }
+        return value
     }
 
     public func discoverServer(_ input: String) async throws -> URL {

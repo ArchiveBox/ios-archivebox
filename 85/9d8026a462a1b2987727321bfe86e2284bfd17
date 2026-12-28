@@ -1,0 +1,25 @@
+App/SettingsView.swift
+  s_557010352b5004::t_502f7e9164b707 528-541,547,600-602,658,666
+Sources/ArchiveBoxCore/ArchiveBoxClient.swift
+  s_557010352b5004::t_db80c6a17e1c77 32,34-36,39-51,53-57,74-77,80-86,88
+Sources/ArchiveBoxCore/ConfigurationStore.swift
+  s_557010352b5004::t_53522961cc5aa6 43-48
+Tests/ArchiveBoxCoreTests/ServerRegistryTests.swift
+  s_557010352b5004::t_12ae0dabe5970e 73-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "859d8026a462a1b2987727321bfe86e2284bfd17",
+  "prompts": {},
+  "sessions": {
+    "s_557010352b5004": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272de-befb-7641-b94a-9064172da766",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

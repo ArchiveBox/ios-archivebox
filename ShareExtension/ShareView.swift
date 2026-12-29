@@ -21,6 +21,8 @@ struct ShareView: View {
                     } description: {
                         Text("This share was cancelled and removed. Previous captures were kept.")
                     } actions: {
+                        if share.servers.count > 1 { serverPicker }
+                        Button("Save again") { Task { await model.saveAgain() } }
                         Button("Done", action: finish).buttonStyle(.glassProminent)
                     }
                 case .failed(let message):
@@ -28,6 +30,7 @@ struct ShareView: View {
                         Label("Couldn’t save link", systemImage: "exclamationmark.circle")
                     } description: { Text(message) } actions: {
                         if !share.servers.isEmpty { serverPicker }
+                        if model.replacementPending { Button("Try again") { Task { await model.submitReplacement() } } }
                         Button("Close", action: finish).buttonStyle(.glass).keyboardShortcut(.cancelAction)
                     }
                 case .ready, .sending, .sent:
@@ -228,6 +231,88 @@ struct ShareView: View {
 private struct ShareOptions: View {
     @Bindable var model: ShareSubmission
     @State private var showPrompt = false
+    @State private var personaMenu = false
+    @State private var pendingMode: Bool?
+
+    private var selected: String? { pendingMode == nil ? model.persona : nil }
+    private var privateMode: Bool { pendingMode ?? !ServerPersona.anonymous(model.persona) }
+    private var profile: ServerPersona? { model.personas.first { $0.name == selected } }
+    private var status: Color {
+        guard !model.isUpdating, privateMode, let count = profile?.site_cookie_count else { return .clear }
+        if count == 0 { return .red }
+        return profile?.syncAge == nil ? .clear : .green
+    }
+
+    private var personaPicker: some View {
+        Button { personaMenu = true } label: {
+            HStack(spacing: 5) {
+                if model.isUpdating { ProgressView().controlSize(.small) }
+                else { Image(systemName: "person.crop.circle") }
+                Text(selected ?? "Choose persona").lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.down").font(.caption)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .background(status.opacity(0.12), in: Capsule())
+        .overlay(Capsule().stroke(status.opacity(0.6)))
+        .accessibilityLabel("Persona: \(selected ?? "Choose persona")")
+        .accessibilityIdentifier("sharePersona")
+        .popover(isPresented: $personaMenu) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Button {
+                        // Turning off login must stop the private capture immediately.
+                        // Turning it on cannot choose which account the user intends.
+                        if privateMode {
+                            pendingMode = nil
+                            Task { await model.update(depth: model.depth, persona: model.defaultAnonymous, reselect: true) }
+                        } else {
+                            pendingMode = true
+                        }
+                    } label: {
+                        Label("Sync site cookies", systemImage: privateMode ? "checkmark.square.fill" : "square")
+                    }
+                    .accessibilityValue(privateMode ? "Checked" : "Unchecked")
+                    Spacer()
+                    if let age = profile?.syncAge {
+                        Text(age).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.frame(minHeight: 44)
+                Divider()
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(model.choices.filter { ServerPersona.anonymous($0) != privateMode }, id: \.self) { name in
+                            Button {
+                                personaMenu = false
+                                let reselect = pendingMode != nil
+                                pendingMode = nil
+                                Task { await model.update(depth: model.depth, persona: name, reselect: reselect) }
+                            } label: {
+                                HStack {
+                                    Text(name).fontWeight(name == selected ? .semibold : .regular)
+                                    if name == model.defaultAnonymous {
+                                        Text("(Default)").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if let count = model.personas.first(where: { $0.name == name })?.site_cookie_count, count > 0 {
+                                        Text(count == 1 ? "1 cookie" : "\(count) cookies").font(.caption.monospacedDigit())
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                                    }
+                                    Image(systemName: "checkmark").opacity(name == selected ? 1 : 0)
+                                }.frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(name)
+                            .accessibilityAddTraits(name == selected ? .isSelected : [])
+                        }
+                    }
+                }.frame(height: CGFloat(min(5, model.choices.filter { ServerPersona.anonymous($0) != privateMode }.count)) * 44)
+            }
+            .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 6).frame(width: 300)
+            .disabled(model.changingCapture)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
     @State private var selectedURL: URL?
     @State private var pageURL: URL?
     @FocusState private var editingPrompt: Bool
@@ -269,23 +354,7 @@ private struct ShareOptions: View {
                 }
                 .accessibilityIdentifier("shareCrawl")
                 .fixedSize()
-                Menu {
-                    Picker("Persona", selection: Binding(get: { model.persona }, set: { name in
-                        Task { await model.update(depth: model.depth, persona: name) }
-                    })) {
-                        ForEach(model.personas, id: \.self) { name in Text(name).tag(name) }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "person.crop.circle")
-                        Text(model.persona).lineLimit(1).truncationMode(.tail)
-                        Image(systemName: "chevron.down").font(.caption)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .accessibilityLabel("Persona: \(model.persona)")
-                .accessibilityIdentifier("sharePersona")
-                .disabled(model.personas.isEmpty)
+                personaPicker
                 Button {
                     if let session = model.agentSession { pageURL = session }
                     else { showPrompt.toggle(); editingPrompt = showPrompt }
@@ -303,8 +372,7 @@ private struct ShareOptions: View {
             .buttonStyle(.glass)
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .disabled(model.busy)
-            if model.isUpdating { ProgressView("Updating capture…") }
+            .disabled(model.changingCapture)
             if let error = model.optionsError { Text(error).foregroundStyle(.red) }
             if let error = model.personaError { Text("Unable to load personas: \(error)").foregroundStyle(.red) }
             if showPrompt {

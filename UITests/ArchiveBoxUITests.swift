@@ -297,7 +297,7 @@ final class ArchiveBoxUITests: XCTestCase {
             return isLocal(first) && isLocal(second) ? "Localhost · \(address)" : "Localhost"
         }
         let firstLabel = menuLabel(first), secondLabel = menuLabel(second)
-        let safari = shareFromSafari(try XCTUnwrap(URL(string: "https://archivebox.io/")))
+        let safari = shareFromSafari(try XCTUnwrap(URL(string: env["ARCHIVEBOX_SHARE_URL"] ?? "https://archivebox.io/")))
         let picker = safari.buttons["shareServer"]
         XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30))
         XCTAssertEqual(picker.label, "Server: \(secondLabel)")
@@ -306,7 +306,56 @@ final class ArchiveBoxUITests: XCTestCase {
         safari.buttons[firstLabel].tap()
         XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(firstLabel)", timeout: 15))
         XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        let mode = safari.buttons["Sync site cookies"]
+        if env["ARCHIVEBOX_SHARE_URL"] != nil {
+            var destination = firstLabel
+            var depths = [firstLabel: 0, secondLabel: 0]
+            for round in 0..<3 {
+                for action in ["server", "depth", "tags", "persona"].shuffled() {
+                    XCTAssertTrue(picker.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+                    switch action {
+                    case "server":
+                        destination = destination == firstLabel ? secondLabel : firstLabel
+                        picker.tap()
+                        safari.buttons[destination].tap()
+                        XCTAssertTrue(picker.wait(for: \.label, toEqual: "Server: \(destination)", timeout: 20))
+                    case "tags":
+                        let tags = safari.textFields["shareTagInput"]
+                        tags.tap()
+                        tags.typeText("research-\(round)\n")
+                        XCTAssertTrue(safari.buttons["Remove tag research-\(round)"].waitForExistence(timeout: 10))
+                        XCTAssertTrue(safari.staticTexts["Tags saved"].waitForExistence(timeout: 20))
+                    case "depth":
+                        let depth = 1 - depths[destination]!
+                        let crawl = safari.buttons["shareCrawl"]
+                        crawl.tap()
+                        safari.buttons[depth == 0 ? "Depth 0: just this page" : "Depth 1: linked pages within"].tap()
+                        XCTAssertTrue(crawl.wait(for: \.label, toEqual: "Crawl: \(depth)", timeout: 30))
+                        depths[destination] = depth
+                    default:
+                        let persona = safari.buttons["sharePersona"]
+                        persona.tap()
+                        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+                        let choice = safari.buttons["Default"].exists ? "Anonymous" : "Default"
+                        mode.tap()
+                        if choice == "Default" {
+                            XCTAssertEqual(persona.label, "Persona: Choose persona")
+                            safari.buttons[choice].tap()
+                        }
+                        XCTAssertTrue(persona.wait(for: \.label, toEqual: "Persona: \(choice)", timeout: 30))
+                        if choice == "Anonymous" { safari.buttons[choice].tap() }
+                    }
+                }
+                attach("Mixed share edits \(round)", app: safari)
+            }
+            safari.buttons["Done"].tap()
+            return
+        }
         safari.buttons["sharePersona"].tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5))
+        XCTAssertFalse(safari.buttons["AppleAcceptance"].exists)
+        mode.tap()
+        XCTAssertEqual(safari.buttons["sharePersona"].label, "Persona: Choose persona")
         XCTAssertTrue(safari.buttons["AppleAcceptance"].exists)
         XCTAssertFalse(safari.buttons["SecondServer"].exists)
         safari.buttons["Default"].tap()
@@ -359,9 +408,15 @@ final class ArchiveBoxUITests: XCTestCase {
         XCTAssertTrue(safari.staticTexts["Tags saved"].waitForExistence(timeout: 15), safari.debugDescription)
         let name = persona.label.contains("AppleAcceptance") ? "Default" : "AppleAcceptance"
         persona.tap()
+        if !safari.buttons[name].exists { safari.buttons["Sync site cookies"].tap() }
         attach("Share personas", app: safari)
         safari.buttons[name].tap()
         XCTAssertTrue(persona.wait(for: \.label, toEqual: "Persona: \(name)", timeout: 15), safari.debugDescription)
+        persona.tap()
+        safari.buttons["Sync site cookies"].tap()
+        // No additional tap on a persona or a confirmation dialog is needed.
+        XCTAssertTrue(persona.wait(for: \.label, toEqual: "Persona: Anonymous", timeout: 15), safari.debugDescription)
+        safari.buttons["Anonymous"].tap()
         XCTAssertTrue(crawl.wait(for: \.isEnabled, toEqual: true, timeout: 15), safari.debugDescription)
         crawl.tap()
         safari.buttons["Depth 2: links two hops out"].tap()
@@ -746,7 +801,7 @@ final class ArchiveBoxUITests: XCTestCase {
         archiveBox.tap()
         let tags = safari.textFields["shareTagInput"]
         XCTAssertTrue(tags.waitForExistence(timeout: 10), safari.debugDescription)
-        XCTAssertEqual(safari.buttons["sharePersona"].label, "Persona: AppleAcceptance", safari.debugDescription)
+        XCTAssertTrue(safari.buttons["sharePersona"].wait(for: \.label, toEqual: "Persona: Anonymous", timeout: 15), safari.debugDescription)
         attach("Share preview", app: safari)
         // Choosing ArchiveBox starts submission, without a second Save action.
         XCTAssertTrue(safari.staticTexts["Submitted to ArchiveBox Server"].waitForExistence(timeout: 30), safari.debugDescription)

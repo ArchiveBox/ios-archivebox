@@ -147,11 +147,12 @@ public final class ArchiveBoxClient: Sendable {
         return try JSONDecoder().decode(BrowserSession.self, from: data)
     }
 
-    public func personas(server: URL, token: String) async throws -> [ServerPersona] {
+    public func personas(server: URL, token: String, site: String? = nil) async throws -> [ServerPersona] {
         var personas: [ServerPersona] = []
         while true {
             let data = try await request(server, path: "api/v1/personas/personas", token: token,
-                                         query: [URLQueryItem(name: "offset", value: String(personas.count))])
+                                         query: [URLQueryItem(name: "offset", value: String(personas.count))] +
+                                            (site.map { [URLQueryItem(name: "site", value: $0)] } ?? []))
             let page = try JSONDecoder().decode(PersonaPage.self, from: data)
             personas += page.items
             if personas.count >= page.total_items { return personas }
@@ -195,15 +196,16 @@ public final class ArchiveBoxClient: Sendable {
     }
 
     public func submit(urls: [URL], configuration: ServerConfiguration, depth: Int = 0,
-                       tags: [String] = [], onlyNew: Bool? = nil) async throws -> SubmissionReceipt {
+                       tags: [String] = [], onlyNew: Bool? = nil, available: [ServerPersona]? = nil) async throws -> SubmissionReceipt {
         let configuration = try await resolve(configuration)
         guard (0...4).contains(depth) else { throw ArchiveBoxError.message("Choose a crawl depth between 0 and 4.") }
         guard !urls.isEmpty, urls.allSatisfy({ SharedLinks.isWebURL($0) }) else {
             throw ArchiveBoxError.message("Share an http:// or https:// link to ArchiveBox.")
         }
-        if let selected = configuration.persona {
-            let available = try await personas(server: configuration.server, token: configuration.token)
-            guard available.contains(where: { $0.name == selected }) else {
+        if let selected = configuration.persona, selected != "Anonymous" {
+            var choices = available
+            if choices == nil { choices = try await personas(server: configuration.server, token: configuration.token) }
+            guard choices?.contains(where: { $0.name == selected }) == true else {
                 throw ArchiveBoxError.message("The saved persona is no longer available. Choose a persona in the ArchiveBox app and save your settings again.")
             }
         }
@@ -216,7 +218,7 @@ public final class ArchiveBoxClient: Sendable {
               result.confirms(urls: urls) else {
             throw ArchiveBoxError.message("The server did not confirm the submission. Check your ArchiveBox server before trying again.")
         }
-        return SubmissionReceipt(server_id: configuration.id, crawl_id: result.crawl_id, queued_urls: result.queued_urls)
+        return SubmissionReceipt(server_id: configuration.id, crawl_id: result.crawl_id, queued_urls: result.queued_urls, supports_crawl_edits: result.supports_crawl_edits)
     }
 
     public func submitAgentTask(_ task: String, url: URL, for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws -> URL {
@@ -252,6 +254,23 @@ public final class ArchiveBoxClient: Sendable {
         ])
     }
 
+    public func restartCrawl(_ receipt: SubmissionReceipt, configuration: ServerConfiguration,
+                             depth: Int, persona: String?) async throws -> Bool {
+        let destination = try await resolve(configuration)
+        guard receipt.server_id == destination.id, ArchiveRoute.isSnapshotID(receipt.crawl_id), (0...4).contains(depth) else {
+            throw ArchiveBoxError.message("Invalid crawl for this server.")
+        }
+        let body = try JSONEncoder().encode(ShareEdit(max_depth: depth, persona: persona))
+        let data = try await request(destination.server, path: "api/v1/crawls/crawl/\(receipt.crawl_id)",
+                                     body: body, token: destination.token, method: "PATCH")
+        let result = try JSONDecoder().decode(ShareEditResponse.self, from: data)
+        guard result.id == receipt.crawl_id, result.max_depth == depth, result.accepted,
+              persona == nil || result.persona_name == persona else {
+            throw ArchiveBoxError.message("Server did not confirm the crawl update.")
+        }
+        return result.delete_existing_snapshots
+    }
+
     public func updateTags(_ tags: [String], for receipt: SubmissionReceipt, configuration: ServerConfiguration) async throws {
         let configuration = try await resolve(configuration)
         let crawl_id = receipt.crawl_id
@@ -259,36 +278,50 @@ public final class ArchiveBoxClient: Sendable {
             throw ArchiveBoxError.message("The server did not return a crawl ID for updating tags.")
         }
         let tags = ArchiveTags.normalize(tags)
-        let body = try JSONEncoder().encode(TagUpdate(tags: tags))
-        // Crawl tags supply defaults for snapshots created later. Existing
-        // snapshots are updated explicitly below, scoped to this submission.
+        if receipt.supports_crawl_edits != true {
+            return try await updateLegacyTags(tags, crawl: crawl_id, configuration: configuration)
+        }
+        let body = try JSONEncoder().encode(ShareEdit(tags: tags))
         let data = try await request(configuration.server, path: "api/v1/crawls/crawl/\(crawl_id)",
                                      body: body, token: configuration.token, method: "PATCH")
-        let result = try JSONDecoder().decode(TagUpdateResponse.self, from: data)
-        guard result.id == crawl_id,
+        let result = try JSONDecoder().decode(ShareEditResponse.self, from: data)
+        guard result.id == crawl_id, result.accepted,
               Set(ArchiveTags.normalize([result.tags_str]).map { $0.lowercased() }) == Set(tags.map { $0.lowercased() }) else {
             throw ArchiveBoxError.message("The server did not confirm the tag update.")
         }
+    }
+
+    // 0.9.77 and rc113–rc115 only apply tags to future snapshots. Change the crawl
+    // first so new snapshots inherit them, then patch just its existing children.
+    // Remove after ArchiveBox >=1.0.0 has been released for more than one year.
+    private func updateLegacyTags(_ tags: [String], crawl: String, configuration: ServerConfiguration) async throws {
+        struct LegacyCrawl: Decodable { let id: String; let tags_str: String }
+        let body = try JSONEncoder().encode(["tags": tags])
+        let failure = ArchiveBoxError.message("The server did not confirm the tag update.")
+        let data = try await request(configuration.server, path: "api/v1/crawls/crawl/\(crawl)",
+                                     body: body, token: configuration.token, method: "PATCH")
+        let result = try JSONDecoder().decode(LegacyCrawl.self, from: data)
+        func matches(_ values: [String]) -> Bool {
+            Set(values.map { $0.lowercased() }) == Set(tags.map { $0.lowercased() })
+        }
+        guard result.id == crawl, matches(ArchiveTags.normalize([result.tags_str])) else { throw failure }
         var offset = 0
         while true {
             let data = try await request(configuration.server, path: "api/v1/core/snapshots", token: configuration.token,
-                                         query: [URLQueryItem(name: "crawl_id", value: crawl_id),
-                                                 URLQueryItem(name: "limit", value: "100"),
-                                                 URLQueryItem(name: "offset", value: String(offset))])
+                                         query: [.init(name: "crawl_id", value: crawl), .init(name: "offset", value: String(offset)),
+                                                 .init(name: "limit", value: "100")])
             let page = try JSONDecoder().decode(SnapshotPage.self, from: data)
-            for snapshot in page.items where snapshot.crawl_id == crawl_id && receipt.queued_urls.contains(snapshot.url.absoluteString) {
-                guard ArchiveRoute.isSnapshotID(snapshot.id) else { throw ArchiveBoxError.message("Invalid archived page identifier.") }
-                let updatedData = try await request(configuration.server, path: "api/v1/core/snapshot/\(snapshot.id)",
-                                                    body: body, token: configuration.token, method: "PATCH")
-                let updated = try JSONDecoder().decode(ArchiveSnapshot.self, from: updatedData)
-                guard updated.id == snapshot.id, updated.crawl_id == crawl_id,
-                      Set(ArchiveTags.normalize(updated.tags).map { $0.lowercased() }) == Set(tags.map { $0.lowercased() }) else {
-                    throw ArchiveBoxError.message("The server did not confirm the snapshot tag update.")
-                }
+            for item in page.items {
+                guard item.crawl_id == crawl, ArchiveRoute.isSnapshotID(item.id) else { throw failure }
+                if matches(item.tags) { continue }
+                let updated = try await request(configuration.server, path: "api/v1/core/snapshot/\(item.id)",
+                                                body: body, token: configuration.token, method: "PATCH")
+                let saved = try JSONDecoder().decode(ArchiveSnapshot.self, from: updated)
+                guard saved.id == item.id, saved.crawl_id == crawl, matches(saved.tags) else { throw failure }
             }
             offset += page.items.count
-            if offset >= page.total_items { break }
-            guard !page.items.isEmpty else { throw ArchiveBoxError.message("The server returned an incomplete snapshot list.") }
+            if offset >= page.total_items { return }
+            guard !page.items.isEmpty else { throw failure }
         }
     }
 
@@ -361,6 +394,10 @@ public enum ArchiveTags {
     }()
 
     public static func domainTag(for url: URL) -> String? {
+        siteDomain(for: url)?.split(separator: ".").first.map(String.init)
+    }
+
+    public static func siteDomain(for url: URL) -> String? {
         guard let host = url.host()?.lowercased(), !host.contains(":") else { return nil }
         let labels = host.split(separator: ".").map(String.init)
         guard labels.count > 1, !labels.allSatisfy({ UInt8($0) != nil }) else { return nil }
@@ -374,7 +411,7 @@ public enum ArchiveTags {
             if suffixRules.contains(suffix) { suffixCount = max(suffixCount, labels.count - index) }
             if index > 0, suffixRules.contains("*." + suffix) { suffixCount = max(suffixCount, labels.count - index + 1) }
         }
-        return labels.count > suffixCount ? labels[labels.count - suffixCount - 1] : nil
+        return labels.count > suffixCount ? labels.suffix(suffixCount + 1).joined(separator: ".") : nil
     }
 
     public static func recentlyUsed(server_id: String, adding tags: [String] = [], defaults: UserDefaults = .standard) -> [String] {
@@ -396,8 +433,34 @@ public enum ArchiveTags {
     }
 }
 
-private struct TagUpdate: Encodable { let tags: [String] }
-private struct TagUpdateResponse: Decodable { let id: String; let tags_str: String }
+private struct ShareEdit: Encodable {
+    var max_depth: Int?
+    var persona: String?
+    var tags: [String]?
+    enum CodingKeys: String, CodingKey {
+        case max_depth, persona, tags, delete_existing_snapshots, update_existing_snapshots, status
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var body = encoder.container(keyedBy: CodingKeys.self)
+        try body.encodeIfPresent(max_depth, forKey: .max_depth)
+        try body.encodeIfPresent(persona, forKey: .persona)
+        try body.encodeIfPresent(tags, forKey: .tags)
+        try body.encodeNil(forKey: .delete_existing_snapshots)
+        try body.encode(true, forKey: .update_existing_snapshots)
+        try body.encode("started", forKey: .status)
+    }
+}
+private struct ShareEditResponse: Decodable {
+    let id: String
+    let max_depth: Int
+    let persona_name: String?
+    let tags_str: String
+    let status: String
+    let update_existing_snapshots: Bool
+    let delete_existing_snapshots: Bool
+    var accepted: Bool { update_existing_snapshots && ["queued", "started"].contains(status) }
+}
 private struct RemovalResponse: Decodable { let success: Bool; let crawl_id: String }
 
 public struct ArchiveSnapshot: Decodable, Sendable, Identifiable {
@@ -439,6 +502,22 @@ private struct TokenResponse: Decodable {
     }
 }
 public struct ServerPersona: Decodable, Sendable, Identifiable {
+    public let site_cookie_count: Int?
+    private struct Settings: Decodable, Sendable { let BROWSER_EXTENSION_SYNCED_AT: String? }
+    private let config: Settings?
+    public var syncAge: String? {
+        guard let raw = config?.BROWSER_EXTENSION_SYNCED_AT,
+              let last = (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
+                         (try? Date(raw, strategy: .iso8601)) else { return nil }
+        let minutes = Int(-last.timeIntervalSinceNow / 60)
+        if minutes >= 1440 { return "\(minutes / 1440)d old" }
+        if minutes >= 60 { return "\(minutes / 60)h old" }
+        return minutes > 0 ? "\(minutes)m old" : "Just now"
+    }
+
+    public static func anonymous(_ name: String) -> Bool {
+        name.lowercased() == "anonymous" || name.lowercased().hasPrefix("anonymous ")
+    }
     public let id: String
     public let name: String
 }
@@ -467,8 +546,10 @@ public struct SubmissionReceipt: Codable, Sendable {
     public let server_id: String
     public let crawl_id: String
     public let queued_urls: [String]
+    public var supports_crawl_edits: Bool?
 }
 private struct AddResult: Decodable {
+    let supports_crawl_edits: Bool?
     let crawl_id: String
     let queued_urls: [String]
 

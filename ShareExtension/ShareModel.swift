@@ -39,6 +39,7 @@ final class ShareModel {
 
     func selectServer(_ selection: ServerConfiguration?) async throws {
         guard !current.busy else { return }
+        if case .sent = current.state, !(await current.finish()) { return }
         let registry = try AppEnvironment.store.load()
         servers = registry.servers.filter(\.hasAPIKey)
         let id = selection?.id ?? registry.default_server_ids.first
@@ -73,7 +74,6 @@ final class ShareModel {
             latest.selectDefaultServer(saved.id)
             try AppEnvironment.store.save(latest)
         }
-        if current.personas.isEmpty { await current.loadPersonas() }
     }
 
     /// Convert provider values inside the callback, so non-Sendable NSItemProvider payloads
@@ -101,7 +101,9 @@ final class ShareSubmission {
     var configuration: ServerConfiguration?
     var depth = 0
     var persona: String { configuration?.persona ?? "Default" }
-    var personas: [String] = []
+    var personas: [ServerPersona] = []
+    var choices: [String] { ["Default"] + personas.map(\.name).filter { $0 != "Default" } + (personas.contains { ServerPersona.anonymous($0.name) } ? [] : ["Anonymous"]) }
+    private(set) var defaultAnonymous = "Anonymous"
     var personaError: String?
     var optionsError: String?
     var isUpdating = false
@@ -109,7 +111,8 @@ final class ShareSubmission {
     var agentError: String?
     var agentSession: URL?
     var isSendingTask = false
-    var busy: Bool { isRemoving || isUpdating || isSendingTask || isSavingTags || state == .sending }
+    var changingCapture: Bool { isRemoving || isUpdating || isSendingTask || state == .sending }
+    var busy: Bool { changingCapture || isSavingTags }
     var tags: [String] = []
     var tagDraft = ""
     var tagError: String?
@@ -119,8 +122,6 @@ final class ShareSubmission {
     var removalError: String?
     private var savedTags: [String] = []
     private var receipt: SubmissionReceipt?
-    private var submittedAt = ContinuousClock.now
-    private var previousReceipts: [SubmissionReceipt] = []
     @ObservationIgnored private var tagOperation: Task<Void, Never>?
 
     func loadPersonas() async {
@@ -128,8 +129,8 @@ final class ShareSubmission {
         do {
             let client = ArchiveBoxClient()
             let destination = try await client.resolve(configuration)
-            let available = try await client.personas(server: destination.server, token: destination.token)
-            personas = ["Default"] + available.map(\.name).filter { $0 != "Default" }
+            let site = urls.count == 1 ? ArchiveTags.siteDomain(for: urls[0]) ?? urls[0].host() : nil
+            personas = try await client.personas(server: destination.server, token: destination.token, site: site)
             personaError = nil
         } catch {
             personaError = error.localizedDescription
@@ -140,8 +141,16 @@ final class ShareSubmission {
         guard let configuration, state == .ready else { return }
         state = .sending
         do {
-            receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: configuration, depth: depth)
-            submittedAt = .now
+            await loadPersonas()
+            let preferred = personas.first { $0.name == configuration.persona }
+            defaultAnonymous = preferred.flatMap { ServerPersona.anonymous($0.name) ? $0.name : nil }
+                ?? personas.first { ServerPersona.anonymous($0.name) }?.name ?? "Anonymous"
+            let name = preferred.flatMap { ServerPersona.anonymous($0.name) || ($0.site_cookie_count ?? 0) > 0 ? $0.name : nil } ?? defaultAnonymous
+            let initial = ServerConfiguration(id: configuration.id, name: configuration.name, server: configuration.server,
+                                              token: configuration.token, persona: name, addresses: configuration.addresses,
+                                              collectionID: configuration.collectionID)
+            self.configuration = initial
+            receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: initial, depth: depth, available: personas)
             state = .sent(urls.count)
             if isRemoving { await removeSubmission(); return }
             saveTags()
@@ -169,8 +178,8 @@ final class ShareSubmission {
         }
     }
 
-    func update(depth: Int, persona: String) async {
-        guard let configuration, let receipt, !busy, depth != self.depth || persona != self.persona else { return }
+    func update(depth: Int, persona: String, reselect: Bool = false) async {
+        guard let configuration, let receipt, !changingCapture, reselect || depth != self.depth || persona != self.persona else { return }
         isUpdating = true
         defer { isUpdating = false }
         optionsError = nil
@@ -178,34 +187,57 @@ final class ShareSubmission {
                                            token: configuration.token, persona: persona == "Default" ? nil : persona,
                                            addresses: configuration.addresses, collectionID: configuration.collectionID)
         do {
-            // A queued crawl cannot change persona or depth. Force a new capture
-            // so ONLY_NEW cannot silently reuse the original settings. Keep the
-            // previous receipt until the replacement has been accepted.
-            let client = ArchiveBoxClient()
-            let next = try await client.submit(urls: urls, configuration: selected, depth: depth, tags: tags, onlyNew: false)
-            let fresh = submittedAt.duration(to: .now) < .seconds(120)
-            self.configuration = selected
-            self.receipt = next
-            self.depth = depth
-            submittedAt = .now
-            savedTags = tags
-            tagError = nil
-            agentError = nil
-            guard next.crawl_id != receipt.crawl_id else { return }
-            // Only retire a fresh crawl created by this sheet. Never delete a
-            // reused snapshot's owner or the context of an existing AI task.
-            previousReceipts.append(receipt)
-            if fresh && agentSession == nil {
-                try await client.removeSubmission(receipt, configuration: configuration)
-                previousReceipts.removeLast()
+            // A failed tag edit must never keep a wrong-persona capture public.
+            // Serialize with an in-flight PATCH so it cannot resume the old crawl.
+            let anonymous = ServerPersona.anonymous(persona) && (reselect || persona != self.persona)
+            if !anonymous { addTags() }
+            await tagOperation?.value
+            guard anonymous || tagError == nil else { return }
+            if receipt.supports_crawl_edits != true {
+                // 0.9.77 and rc113–rc115 return 200 but ignore depth/persona.
+                // Delete first so a wrong-persona capture cannot survive a failed POST.
+                // Remove after ArchiveBox >=1.0.0 has been released for more than one year.
+                try await ArchiveBoxClient().removeSubmission(receipt, configuration: configuration)
+                self.receipt = nil
+                agentSession = nil
+                agentError = nil
+                self.configuration = selected
+                self.depth = depth
+                replacementPending = true
+                await submitReplacement()
+                return
             }
-            agentSession = nil
+            let changed = reselect || persona != self.persona
+            let replaced = try await ArchiveBoxClient().restartCrawl(receipt, configuration: selected, depth: depth, persona: changed ? persona : nil)
+            if replaced { agentSession = nil }
+            self.configuration = selected
+            self.depth = depth
+            agentError = nil
         } catch {
-            optionsError = self.receipt?.crawl_id == receipt.crawl_id
-                ? "Couldn’t confirm the new settings. \(error.localizedDescription)"
-                : "Previous crawl removal wasn’t confirmed. \(error.localizedDescription)"
+            optionsError = "Couldn’t confirm the new settings. \(error.localizedDescription)"
         }
     }
+
+    func submitReplacement() async {
+        guard replacementPending, let configuration, receipt == nil, state != .sending else { return }
+        state = .sending
+        let pending = tags
+        do {
+            receipt = try await ArchiveBoxClient().submit(urls: urls, configuration: configuration, depth: depth,
+                                                         tags: pending, onlyNew: false, available: personas)
+            replacementPending = false
+            tagError = nil
+            savedTags = pending
+            state = .sent(urls.count)
+            if isRemoving { await removeSubmission(); return }
+            saveTags()
+        } catch {
+            isRemoving = false
+            state = .failed("Previous crawl removed. Couldn’t confirm the new capture. \(error.localizedDescription)")
+        }
+    }
+
+    private(set) var replacementPending = false
 
     func sendTask(for url: URL) async {
         guard let configuration, let receipt, !busy, agentSession == nil else { return }
@@ -279,6 +311,16 @@ final class ShareSubmission {
         }
     }
 
+    func saveAgain() async {
+        guard state == .removed, !busy else { return }
+        receipt = nil
+        savedTags = []
+        tagError = nil
+        agentSession = nil
+        state = .ready
+        await submit()
+    }
+
     func removeSubmission() async {
         isRemoving = true
         removalError = nil
@@ -288,10 +330,6 @@ final class ShareSubmission {
         await tagOperation?.value
         do {
             let client = ArchiveBoxClient()
-            while let previous = previousReceipts.last {
-                try await client.removeSubmission(previous, configuration: configuration)
-                previousReceipts.removeLast()
-            }
             try await client.removeSubmission(receipt, configuration: configuration)
             state = .removed
         } catch {

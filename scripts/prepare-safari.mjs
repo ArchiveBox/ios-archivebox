@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const revision = 'fb915c48fd866cdf438dcd5fbc9606fb4bbb8b78'; // Shared server registry and server-scoped submissions
+const revision = '601d87ca4eb5123bb855efc93f21e01a54884ed7'; // Shared server registry and server-scoped submissions
 // TestFlight needs the descriptions shipped with this exact Safari build.
 if (process.argv[2] === '--print-revision') {
   console.log(revision);

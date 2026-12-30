@@ -2,12 +2,17 @@ import ArchiveBoxCore
 import Foundation
 import SafariServices
 
-@MainActor final class SafariWebExtensionHandler: NSObject, @preconcurrency NSExtensionRequestHandling {
+// Safari constructs the handler on its extension queue. Marking this class
+// @MainActor traps in the Objective-C initializer before beginRequest runs.
+final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     func beginRequest(with context: NSExtensionContext) {
-        Task { await respond(to: context) }
+        // Foundation doesn't mark NSExtensionContext Sendable. Hand this one
+        // request to a single task, which alone reads it and completes it.
+        nonisolated(unsafe) let request = context
+        Task { await Self.respond(to: request) }
     }
 
-    private func respond(to context: NSExtensionContext) async {
+    private static func respond(to context: NSExtensionContext) async {
         let response = NSExtensionItem()
         do {
             guard let item = context.inputItems.first as? NSExtensionItem,

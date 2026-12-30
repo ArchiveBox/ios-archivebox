@@ -559,23 +559,28 @@ final class ArchiveBoxUITests: XCTestCase {
         XCUIApplication().launch()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.terminate()
-        safari.launch()
-        let captureURL = "https://example.com/?archivebox-safari-local=\(UUID().uuidString)"
-        let address = safari.textFields["Address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10), safari.debugDescription)
-        address.tap()
-        address.typeText(captureURL + "\n")
+        // Use the same live page as the gallery so the popup exercises the
+        // native bridge on a loaded document, outside Safari's address editor.
+        let captureURL = "https://en.wikipedia.org/wiki/Web_archiving?archivebox-safari-local=\(UUID().uuidString)"
+        safari.open(try XCTUnwrap(URL(string: captureURL)))
+        XCTAssertTrue(safari.webViews.staticTexts["Web archiving"].firstMatch.waitForExistence(timeout: 10), safari.debugDescription)
         let pageMenu = safari.buttons["Page Menu"]
         XCTAssertTrue(pageMenu.waitForExistence(timeout: 10), safari.debugDescription)
         pageMenu.tap()
         let extensionButton = safari.buttons.containing(NSPredicate(format: "label CONTAINS %@", "ArchiveBox")).firstMatch
         XCTAssertTrue(extensionButton.waitForExistence(timeout: 10), safari.debugDescription)
         extensionButton.tap()
-        let allow = safari.buttons["AllowForOneDayButton"].firstMatch
+        let allow = safari.buttons.matching(NSPredicate(
+            format: "identifier == 'AllowForOneDayButton' OR label == 'Allow for One Day'")).firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
-        XCTAssertTrue(safari.staticTexts["Saved locally. Server connection unavailable."].waitForExistence(timeout: 15), safari.debugDescription)
-        XCTAssertTrue(safari.staticTexts["Saved"].exists, safari.debugDescription)
-        XCTAssertTrue(safari.staticTexts["Connection unavailable"].exists, safari.debugDescription)
+        // With no server, the current popup confirms a local save through
+        // the receipt and saved-item controls. A failed bridge is an error.
+        XCTAssertTrue(safari.staticTexts["Saved"].waitForExistence(timeout: 15), safari.debugDescription)
+        XCTAssertTrue(safari.staticTexts["Local"].exists, safari.debugDescription)
+        XCTAssertTrue(safari.buttons["Show in Saved URLs"].isEnabled, safari.debugDescription)
+        XCTAssertTrue(safari.buttons["Remove from local saved URLs"].isEnabled, safari.debugDescription)
+        XCTAssertFalse(safari.buttons["View archived copy on server"].exists, safari.debugDescription)
+        XCTAssertFalse(safari.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "sendNativeMessage")).firstMatch.exists)
         XCTAssertFalse(safari.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Could not access secure settings")).firstMatch.exists)
         attach("Safari local save without server", app: safari)
     }
